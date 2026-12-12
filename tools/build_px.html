@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>pixel asset builder</title>
+<style>
+  body { background: #333 repeating-conic-gradient(#3a3a3a 0 25%, #2c2c2c 0 50%) 0 0 / 16px 16px; color: #eee; font: 13px monospace; padding: 8px; }
+  canvas { display: block; margin: 8px 0; image-rendering: pixelated; }
+  a { color: #7fd; margin-right: 12px; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<p>Builds the virtual-resolution assets from the original pictures
+(maps, the hero from <code>assets/hero_sheet.png</code>, the foreground atlas). Serve the project over http
+(pixel reads are blocked on file://), open this page, then download every file below into the
+paths shown. Re-run whenever <code>js/data.js</code> foreground pieces change.</p>
+<div id="links"></div>
+<pre id="log"></pre>
+<div id="view"></div>
+<script src="../js/data.js"></script>
+<script>
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const OUT = {};   // path -> Blob
+
+function loadImg(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+}
+function addOut(path, blob) {
+  OUT[path] = blob;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = path.split('/').pop(); a.textContent = path;
+  document.getElementById('links').appendChild(a);
+}
+const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
+function show(c, zoom = 2, label = '') {
+  const d = document.createElement('div');
+  d.textContent = `${label} ${c.width}x${c.height}`;
+  const v = mk(c.width * zoom, c.height * zoom), g = v.getContext('2d');
+  g.imageSmoothingEnabled = false; g.drawImage(c, 0, 0, v.width, v.height);
+  d.appendChild(v);
+  document.getElementById('view').appendChild(d);
+}
+
+// ------------------------------------------------------------------ maps
+/** Area-average downscale, then a light unsharp mask so outlines stay crisp. */
+function pixelMap(img, vw, vh) {
+  let cur = img, cw = img.width, ch = img.height;
+  while (cw / 2 >= vw * 1.15) {
+    const n = mk(Math.round(cw / 2), Math.round(ch / 2)), g = n.getContext('2d');
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(cur, 0, 0, n.width, n.height);
+    cur = n; cw = n.width; ch = n.height;
+  }
+  const out = mk(vw, vh), g = out.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(cur, 0, 0, vw, vh);
+  const d = g.getImageData(0, 0, vw, vh), a = d.data, src = new Uint8ClampedArray(a);
+  const AMT = 0.55;
+  for (let y = 1; y < vh - 1; y++) {
+    for (let x = 1; x < vw - 1; x++) {
+      const i = (y * vw + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        let s = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += src[i + (dy * vw + dx) * 4 + c];
+        a[i + c] = src[i + c] + AMT * (src[i + c] - s / 9);
+      }
+    }
+  }
+  g.putImageData(d, 0, 0);
+  return out;
+}
+
+// ------------------------------------------------------------------ foreground masks
+const KEYS = {
+  sea: (r, g, b) => b - r > 18 && b >= g - 4,
+  wood: (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b); return r === mx && r > b + 30 && g > b && (mx - mn) / (mx || 1) > 0.38; },
+};
+function shapeBox(shapes) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const s of shapes) {
+    if (s.r) { add(s.r[0], s.r[1]); add(s.r[2], s.r[3]); }
+    else if (s.e) { add(s.e[0] - s.e[2], s.e[1] - s.e[3]); add(s.e[0] + s.e[2], s.e[1] + s.e[3]); }
+    else if (s.p) for (let i = 0; i < s.p.length; i += 2) add(s.p[i], s.p[i + 1]);
+  }
+  return [x0, y0, x1, y1];
+}
+function fillShapes(g, shapes) {
+  g.beginPath();
+  for (const s of shapes) {
+    if (s.r) g.rect(s.r[0], s.r[1], s.r[2] - s.r[0], s.r[3] - s.r[1]);
+    else if (s.e) { g.moveTo(s.e[0] + s.e[2], s.e[1]); g.ellipse(s.e[0], s.e[1], s.e[2], s.e[3], 0, 0, Math.PI * 2); }
+    else if (s.p) { g.moveTo(s.p[0], s.p[1]); for (let i = 2; i < s.p.length; i += 2) g.lineTo(s.p[i], s.p[i + 1]); g.closePath(); }
+  }
+  g.fill();
+}
+
+/**
+ * Cut one piece out of the pixel map. The hint shapes say roughly where the
+ * object is; the pixels just outside them are the real surroundings. Inside the
+ * hint, a pixel is background when its colour is close to one of those
+ * surrounding colours (colour-difference keying). Small enclosed holes are then
+ * filled (windows, dark panels) and stray specks dropped, leaving a clean
+ * silhouette with a hard 1-bit edge.
+ */
+function cutPiece(vmap, Z, f) {
+  const shapes = [...(f.s || []), ...(f.solid || [])];
+  const [sx0, sy0, sx1, sy1] = shapeBox(shapes);
+  const P = 3;
+  const x0 = Math.max(0, Math.floor(sx0 * Z) - P), y0 = Math.max(0, Math.floor(sy0 * Z) - P);
+  const x1 = Math.min(vmap.width, Math.ceil(sx1 * Z) + P), y1 = Math.min(vmap.height, Math.ceil(sy1 * Z) + P);
+  const w = x1 - x0, h = y1 - y0, n = w * h;
+  const img = vmap.getContext('2d').getImageData(x0, y0, w, h).data;
+  const hc = mk(w, h), hg = hc.getContext('2d', { willReadFrequently: true });
+  hg.setTransform(Z, 0, 0, Z, -x0, -y0);
+  hg.fillStyle = '#fff';
+  fillShapes(hg, shapes);
+  const hint = hg.getImageData(0, 0, w, h).data;
+
+  // colour likelihood: is this colour more typical of the surroundings than of the hint area?
+  const q = (i) => ((img[i * 4] >> 4) << 8) | ((img[i * 4 + 1] >> 4) << 4) | (img[i * 4 + 2] >> 4);
+  const ring = new Float32Array(4096), inside = new Float32Array(4096);
+  let rn = 0, inn = 0;
+  for (let i = 0; i < n; i++) {
+    if (hint[i * 4 + 3] < 128) { ring[q(i)]++; rn++; } else { inside[q(i)]++; inn++; }
+  }
+  for (const c of f.bg || []) { ring[((c[0] >> 4) << 8) | ((c[1] >> 4) << 4) | (c[2] >> 4)] += rn * 0.2; }
+  const soft = (hist, b) => {
+    const r = b >> 8, g = (b >> 4) & 15, bl = b & 15;
+    let s = 0;
+    for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) {
+      const R = r + dr, Gg = g + dg, B = bl + db;
+      if (R < 0 || Gg < 0 || B < 0 || R > 15 || Gg > 15 || B > 15) continue;
+      s += hist[(R << 8) | (Gg << 4) | B] * (dr || dg || db ? 0.35 : 1);
+    }
+    return s;
+  };
+  const bias = f.bias ?? 1;
+  const bg = new Uint8Array(n);
+  const key = KEYS[f.key];
+  for (let i = 0; i < n; i++) {
+    if (hint[i * 4 + 3] < 128) { bg[i] = 1; continue; }
+    if (key && key(img[i * 4], img[i * 4 + 1], img[i * 4 + 2])) { bg[i] = 1; continue; }
+    const b = q(i);
+    const pb = soft(ring, b) / Math.max(1, rn), pi = soft(inside, b) / Math.max(1, inn);
+    if (pb > pi * bias) bg[i] = 1;
+  }
+  const comps = (want) => {
+    const seen = new Uint8Array(n), out = [];
+    for (let i = 0; i < n; i++) {
+      if (bg[i] !== want || seen[i]) continue;
+      const comp = [i]; seen[i] = 1; let edge = false;
+      for (let k = 0; k < comp.length; k++) {
+        const c = comp[k], x = c % w, y = (c / w) | 0;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+        for (const j of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, y > 0 ? c - w : -1, y < h - 1 ? c + w : -1]) {
+          if (j >= 0 && bg[j] === want && !seen[j]) { seen[j] = 1; comp.push(j); }
+        }
+      }
+      out.push({ comp, edge });
+    }
+    return out;
+  };
+  // fill enclosed holes (but keep real gaps such as the space between rail bars)
+  const HOLE = f.hole ?? 10;
+  for (const { comp, edge } of comps(1)) if (!edge && comp.length <= HOLE && comp.every((c) => hint[c * 4 + 3] >= 128)) for (const c of comp) bg[c] = 0;
+  // drop specks
+  for (const { comp } of comps(0)) if (comp.length < (f.speck || 4)) for (const c of comp) bg[c] = 1;
+
+  const out = mk(w, h), og = out.getContext('2d');
+  const od = og.createImageData(w, h);
+  for (let i = 0; i < n; i++) {
+    if (bg[i]) continue;
+    od.data[i * 4] = img[i * 4]; od.data[i * 4 + 1] = img[i * 4 + 1]; od.data[i * 4 + 2] = img[i * 4 + 2]; od.data[i * 4 + 3] = 255;
+  }
+  og.putImageData(od, 0, 0);
+  return { cv: out, x: x0, y: y0, w, h };
+}
+
+/** Shelf-pack pieces into one atlas. */
+function pack(pieces, W = 512) {
+  let x = 0, y = 0, rowH = 0;
+  for (const p of pieces) {
+    if (x + p.w > W) { x = 0; y += rowH + 1; rowH = 0; }
+    p.sx = x; p.sy = y; x += p.w + 1; rowH = Math.max(rowH, p.h);
+  }
+  const atlas = mk(W, y + rowH + 1), g = atlas.getContext('2d');
+  for (const p of pieces) g.drawImage(p.cv, p.sx, p.sy);
+  return atlas;
+}
+
+// ------------------------------------------------------------------ hero
+/** Area-average the clean cut-out sheet (6 px per art px) down to 1:1, hard alpha. */
+function heroFromCutout(img) {
+  const AW = 36 * 4, AH = 56 * 4;
+  const half = mk(img.width / 2, img.height / 2), hg = half.getContext('2d');
+  hg.imageSmoothingEnabled = true; hg.imageSmoothingQuality = 'high';
+  hg.drawImage(img, 0, 0, half.width, half.height);
+  const out = mk(AW, AH), g = out.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(half, 0, 0, AW, AH);
+  const d = g.getImageData(0, 0, AW, AH), a = d.data, src = new Uint8ClampedArray(a);
+  for (let y = 0; y < AH; y++) {
+    for (let x = 0; x < AW; x++) {
+      const i = (y * AW + x) * 4;
+      if (src[i + 3] < 110) { a[i + 3] = 0; continue; }
+      a[i + 3] = 255;
+      // light unsharp against opaque neighbours
+      for (let c = 0; c < 3; c++) {
+        let s = 0, k = 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= AW || yy >= AH) continue;
+          const j = (yy * AW + xx) * 4;
+          if (src[j + 3] < 110) continue;
+          s += src[j + c]; k++;
+        }
+        if (k) a[i + c] = src[i + c] + 0.45 * (src[i + c] - s / k);
+      }
+    }
+  }
+  g.putImageData(d, 0, 0);
+  return out;
+}
+
+// ------------------------------------------------------------------ run
+(async () => {
+  const [town, home] = await Promise.all(['../assets/map_town.png', '../assets/map_home.png'].map(loadImg));
+  const atlasJs = {};
+  for (const [m, img] of [[MAPS.town, town], [MAPS.home, home]]) {
+    const hs = m.heroH / 52;
+    const vw = Math.round(img.width / hs), vh = Math.round(img.height / hs);
+    m.image = img;
+    const vmap = pixelMap(img, vw, vh);
+    const Z = vw / img.width;
+    addOut(`assets/map_${m.id}_px.png`, await toBlob(vmap));
+    show(vmap, 1, m.id);
+    const defs = [...(m.fg || [])];
+    if (m.carSprite) defs.push({ base: m.carSprite.base, solid: [{ p: m.carSprite.poly }], car: true, hole: 40 });
+    const pieces = defs.map((f) => ({ ...cutPiece(vmap, Z, f), base: f.base, car: !!f.car }));
+    const atlas = pack(pieces);
+    addOut(`assets/fg_${m.id}.png`, await toBlob(atlas));
+    show(atlas, 3, `fg ${m.id}`);
+    atlasJs[m.id] = { size: [vw, vh], pieces: pieces.map((p) => [p.sx, p.sy, p.w, p.h, p.x, p.y, p.base, p.car ? 1 : 0]) };
+    log(`${m.id}: ${vw}x${vh}, ${pieces.length} pieces`);
+  }
+  const hp2 = heroFromCutout(await loadImg('../assets/hero_sheet.png'));
+  addOut('assets/hero_px.png', await toBlob(hp2));
+  show(hp2, 4, 'hero');
+  const js = `// Generated by tools/build_px.html — do not edit by hand.\n// [atlasX, atlasY, w, h, virtualX, virtualY, baseY(source px), isCar]\nconst FG_ATLAS = ${JSON.stringify(atlasJs)};\n`;
+  addOut('js/fg_atlas.js', new Blob([js], { type: 'text/javascript' }));
+  window.OUT = OUT;
+  log('done');
+})();
+</script>
+</body>
+</html>

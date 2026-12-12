@@ -5,7 +5,11 @@
 const $ = (s) => document.querySelector(s);
 const frame = $('#frame');
 const canvas = $('#c');
-const ctx = canvas.getContext('2d', { alpha: false });
+const screenCtx = canvas.getContext('2d', { alpha: false });
+// Everything is drawn on a small virtual canvas (~240 px wide, one hero art
+// pixel = one virtual pixel) and blown up by an integer factor at the very end.
+const vc = mk(1, 1);
+const ctx = vc.getContext('2d');
 const audio = new AudioEngine();
 const DEBUG = new URLSearchParams(location.search).has('debug');
 // PC = a real mouse/trackpad is the primary pointer (touch laptops still get both)
@@ -13,14 +17,16 @@ const IS_PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
 if (IS_PC) document.body.classList.add('pc');
 
 // ---------------------------------------------------------------- state
-let DPR = 1, W = 0, H = 0, K = 2, Z = 1, camL = 0, camT = 0;
+let DPR = 1, W = 0, H = 0, K = 1, Z = 1, camL = 0, camT = 0;
 let CSSW = 0, CSSH = 0, hudPad = 0;
+let SC = 1, VPC = 1;              // device px per virtual px, virtual px per CSS px
+const VIRTUAL_W = 240;
 let LW = 0, LH = 0;
 const lc = mk(1, 1), lx = lc.getContext('2d');
+const rc = mk(1, 1), rcx = rc.getContext('2d');   // frame snapshot for puddle reflections
 const gc = mk(1, 1), gx = gc.getContext('2d');
 let vignette = null;
 let heroSheet = null;
-let heroScaled = null, heroScaledK = 0;
 
 const G = {
   mode: 'loading', t: 0, map: null,
@@ -46,14 +52,18 @@ function resize() {
   const r = frame.getBoundingClientRect();
   CSSW = r.width; CSSH = r.height;
   DPR = Math.min(window.devicePixelRatio || 1, 3);
-  W = Math.round(CSSW * DPR); H = Math.round(CSSH * DPR);
-  canvas.width = W; canvas.height = H;
-  // hero art pixel = K device px; hero ≈ 1/7.5 of screen width (29 art px wide)
-  K = Math.max(1, Math.round(W / (7.5 * 29)));
-  LW = Math.ceil(W / K) + 2; LH = Math.ceil(H / K) + 2;
+  const DW = Math.round(CSSW * DPR), DH = Math.round(CSSH * DPR);
+  canvas.width = DW; canvas.height = DH;
+  SC = Math.max(1, Math.round(DW / VIRTUAL_W));
+  W = Math.ceil(DW / SC); H = Math.ceil(DH / SC);
+  vc.width = W; vc.height = H;
+  VPC = DPR / SC;
+  K = 1;
+  LW = W + 2; LH = H + 2;
   lc.width = LW; lc.height = LH; gc.width = LW; gc.height = LH;
+  rc.width = W; rc.height = H;
   const hb = $('#hud').getBoundingClientRect();
-  hudPad = Math.max(0, hb.bottom - r.top + 6) * DPR;
+  hudPad = Math.max(0, hb.bottom - r.top + 4) * VPC;
   buildVignette();
   initRain();
   if (G.map) applyScale();
@@ -62,17 +72,8 @@ function resize() {
 
 function applyScale() {
   const m = G.map;
-  m.hs = m.heroH / 52;      // source px per hero art px
-  Z = K / m.hs;             // device px per source px
-  if (Z < 1) {
-    if (!m.pre || m.preZ !== Z) {
-      const c = mk(Math.round(m.w * Z), Math.round(m.h * Z));
-      const g = c.getContext('2d');
-      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-      g.drawImage(m.image, 0, 0, c.width, c.height);
-      m.pre = c; m.preZ = Z;
-    }
-  } else m.pre = null;
+  m.hs = m.heroH / 52;          // source px per hero art px (= per virtual px)
+  Z = m.vimg.width / m.w;       // virtual px per source px
 }
 
 function buildVignette() {
@@ -85,9 +86,10 @@ function buildVignette() {
 }
 
 // ================================================================ collision
+/** Collider = the shoes only: 12 x 6 virtual px around the feet. */
 function heroBox(m, x, y) {
-  const w = 12 * m.hs, h = 5 * m.hs;
-  return [x - w / 2, y - h * 0.75, w, h];
+  const w = 12 * m.hs, h = 6 * m.hs;
+  return [x - w / 2, y - 4 * m.hs, w, h];
 }
 function collides(m, x, y) {
   const [bx, by, bw, bh] = heroBox(m, x, y);
@@ -636,7 +638,7 @@ function onTap(cx, cy) {
   if (G.mode === 'dialog') { Dlg.advance(false); return; }
   if (G.mode === 'chill') { exitChill(); return; }
   if (G.mode !== 'play') return;
-  const wx = (cx * DPR + camL) / Z, wy = (cy * DPR + camT) / Z;
+  const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
   const pad = 4 * m.hs;
   for (const it of m.interact) {
@@ -704,6 +706,7 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyP') { audio.toggle(); songToast(); return; }
     if (c === 'KeyL') { fileInput.click(); return; }
     if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
+    if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
   }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
@@ -741,7 +744,10 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
-  if (a === 'help') { toggleHelp(); return; }
+  if (a === 'help') {
+    if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
+    toggleHelp(); return;
+  }
   audio.init();
   if (a === 'play') audio.toggle();
   if (a === 'next') audio.next();
@@ -780,7 +786,7 @@ function mouseFollowVec() {
     document.body.classList.add('follow');
   }
   const m = G.map, h = G.hero;
-  const wx = (r.x * DPR + camL) / Z, wy = (r.y * DPR + camT) / Z;
+  const wx = (r.x * VPC + camL) / Z, wy = (r.y * VPC + camT) / Z;
   const dx = wx - h.x, dy = wy - (h.y - 20 * m.hs);
   const d = Math.hypot(dx, dy);
   if (d < 10 * m.hs) return null;
@@ -898,7 +904,7 @@ function updateCamera(dt, snap) {
   let tx = h.x, ty = h.y - 22 * m.hs;
   // let the map slide out from under the cassette HUD at the top edge
   let minY = -hudPad / Z;
-  const maxY = m.h + (36 * DPR) / Z;
+  const maxY = m.h + (36 * VPC) / Z;
   if (G.chill) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
   tx = m.w <= vw ? m.w / 2 : clamp(tx, vw / 2, m.w - vw / 2);
   ty = maxY - minY <= vh ? (minY + maxY) / 2 : clamp(ty, minY + vh / 2, maxY - vh / 2);
@@ -951,7 +957,7 @@ function spawnCar() {
   const m = G.map, cs = m.carSprite;
   if (!cs || !cs.sprites) return;
   const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
-  const len = cs.w;
+  const len = cs.len;
   const v = cs.sprites[(Math.random() * cs.sprites.length) | 0];
   const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: lane.dir > 0 ? v.right : v.left, len, cs };
   G.cars.push(c);
@@ -964,7 +970,7 @@ function spawnCar() {
 }
 
 function initRain() {
-  const n = Math.round((W * H) / (DPR * DPR) / 1500);
+  const n = Math.round((W * H) / 650);
   G.rain = Array.from({ length: n }, () => newDrop(true));
 }
 function newDrop(init) {
@@ -1073,8 +1079,8 @@ function update(dt) {
 }
 
 // ================================================================ render
-const wsx = (x) => Math.floor((x * Z) / K) * K - camL;  // world -> screen, snapped to the art-pixel grid
-const wsy = (y) => Math.floor((y * Z) / K) * K - camT;
+const wsx = (x) => Math.round(x * Z) - camL;  // world -> virtual pixel grid
+const wsy = (y) => Math.round(y * Z) - camT;
 
 function drawSky() {
   const h = -camT;
@@ -1109,59 +1115,87 @@ function drawMoon() {
 }
 
 function drawCar(c) {
-  const cs = c.cs, x = Math.round(c.x), y = Math.round(c.y);
-  ctx.imageSmoothingEnabled = Z < 1;
+  const cs = c.cs;
+  const x = Math.round(c.x * Z) - camL, top = Math.round(c.y * Z) - cs.foot - camT;
   // faint mirror image on the wet asphalt
-  ctx.globalAlpha = 0.17;
-  ctx.setTransform(Z, 0, 0, -0.42 * Z, x * Z - camL, (y + 0.42 * cs.foot) * Z - camT);
+  ctx.globalAlpha = 0.18;
+  ctx.setTransform(1, 0, 0, -0.5, x, top + cs.foot + Math.round(cs.foot * 0.5));
   ctx.drawImage(c.spr, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
-  ctx.drawImage(c.spr, x, y - cs.foot);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = 1;
+  ctx.drawImage(c.spr, x, top);
 }
-const carBox = (c) => [c.x, c.y - c.cs.foot, c.x + c.len, c.y + 4];
+const carBox = (c) => [c.x, c.y - c.cs.foot / Z, c.x + c.len, c.y + 4];
 
-function heroFrames() {
-  if (heroScaledK !== K) { heroScaled = scaleSheet(heroSheet, K / HERO.SP); heroScaledK = K; }
-  return heroScaled;
-}
 const heroBoxW = () => { const hs = G.map.hs, h = G.hero; return [h.x - HERO.FX * hs, h.y - (HERO.FY + 2) * hs, h.x + HERO.FX * hs, h.y + 2 * hs]; };
+
+// ---- light picked up by the hero (rim light + a touch of colour)
+const rimC = mk(HERO.W, HERO.H), rimX = rimC.getContext('2d');
+const rgbOf = (L) => L._rgb || (L._rgb = [parseInt(L.c.slice(1, 3), 16), parseInt(L.c.slice(3, 5), 16), parseInt(L.c.slice(5, 7), 16)]);
+function heroLight() {
+  const h = G.hero, m = G.map;
+  const cx = h.x, cy = h.y - 26 * m.hs;
+  let r = 0, g = 0, b = 0, dx = 0, dy = 0, tot = 0;
+  for (const L of m.lights) {
+    const v = L._v;
+    if (!(v > 0.02)) continue;
+    const ex = L.x - cx, ey = L.y - cy, d = Math.hypot(ex, ey);
+    const R = L.r * 1.15;
+    if (d > R) continue;
+    const k = (1 - d / R) * (1 - d / R) * v * L.i * (L.t === 'neon' ? 1.4 : 1);
+    const [cr, cg, cb] = rgbOf(L);
+    r += cr * k; g += cg * k; b += cb * k; tot += k;
+    if (d > 1) { dx += (ex / d) * k; dy += (ey / d) * k; }
+  }
+  if (tot < 0.04) return null;
+  const dl = Math.hypot(dx, dy) || 1;
+  return { c: `rgb(${Math.round(r / tot)},${Math.round(g / tot)},${Math.round(b / tot)})`, k: Math.min(1, tot), dx: dx / dl, dy: dy / dl };
+}
 
 function drawHero() {
   const h = G.hero;
   const fx = wsx(h.x), fy = wsy(h.y);
-  const sheet = heroFrames();
   const col = h.moving ? h.frame : 0;
   const up = h.moving && (h.frame === 0 || h.frame === 2);   // 1px walk bounce
-  const bob = up ? -K : 0;
-  // soft contact shadow, a touch smaller while she is up in the air
-  ctx.imageSmoothingEnabled = true;
-  const sw = (up ? 15 : 17) * K, sh = (up ? 4.2 : 5) * K;
-  ctx.globalAlpha = h.sit ? 0.5 : up ? 0.8 : 1;
-  ctx.drawImage(SHADOW, fx - sw / 2, fy - sh / 2 - (h.sit ? 2 * K : 0), sw, sh);
-  ctx.globalAlpha = 1;
-  ctx.imageSmoothingEnabled = false;
-  const FW = HERO.W * K, FH = HERO.H * K;
-  const sx = col * FW, sy = h.face * FH;
-  if (h.sit) {
-    const cut = 40 * K;
-    ctx.drawImage(sheet, sx, sy, FW, cut, fx - HERO.FX * K, fy - cut - 2 * K, FW, cut);
-  } else {
-    ctx.drawImage(sheet, sx, sy, FW, FH, fx - HERO.FX * K, fy - HERO.FY * K + bob, FW, FH);
+  const bob = up ? -1 : 0;
+  // pixel contact shadow (narrower while she is up in the air)
+  ctx.fillStyle = 'rgba(20,10,6,.42)';
+  const sy0 = h.sit ? fy - 2 : fy;
+  const sw = up ? 10 : 12;
+  ctx.fillRect(fx - sw / 2, sy0 - 1, sw, 1);
+  ctx.fillRect(fx - sw / 2 - 1, sy0, sw + 2, 1);
+  ctx.fillRect(fx - sw / 2 + 1, sy0 + 1, sw - 2, 1);
+  const sx = col * HERO.W, sy = h.face * HERO.H;
+  const cut = h.sit ? 40 : HERO.H;
+  const dx = fx - HERO.FX, dy = h.sit ? fy - cut - 2 : fy - HERO.FY + bob;
+  ctx.drawImage(heroSheet, sx, sy, HERO.W, cut, dx, dy, HERO.W, cut);
+  // rim light from the nearest lamps / neon
+  const L = heroLight();
+  if (L) {
+    rimX.globalCompositeOperation = 'source-over';
+    rimX.clearRect(0, 0, HERO.W, HERO.H);
+    rimX.drawImage(heroSheet, sx, sy, HERO.W, cut, 0, 0, HERO.W, cut);
+    rimX.globalCompositeOperation = 'source-in';
+    rimX.fillStyle = L.c; rimX.fillRect(0, 0, HERO.W, HERO.H);
+    // overall wash of the light colour
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.16 * L.k;
+    ctx.drawImage(rimC, 0, 0, HERO.W, cut, dx, dy, HERO.W, cut);
+    // keep only the edge that faces the light
+    rimX.globalCompositeOperation = 'destination-out';
+    rimX.drawImage(heroSheet, sx, sy, HERO.W, cut, -Math.round(L.dx * 1.4), -Math.round(L.dy * 1.4), HERO.W, cut);
+    ctx.globalAlpha = Math.min(0.9, 0.35 + 0.6 * L.k);
+    ctx.drawImage(rimC, 0, 0, HERO.W, cut, dx, dy, HERO.W, cut);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
 }
 
-/** Draw one cut-out foreground piece exactly over the map. */
+/** Draw one masked foreground piece exactly over the map. */
 function drawFg(pc) {
-  ctx.imageSmoothingEnabled = Z < 1;
-  ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
-  ctx.drawImage(pc.cv, pc.x, pc.y);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(pc.img, pc.sx, pc.sy, pc.w, pc.h, pc.vx - camL, pc.vy - camT, pc.w, pc.h);
 }
-const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.w > b[0] && pc.y < b[3] && pc.y + pc.h > b[1];
+const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.ww > b[0] && pc.y < b[3] && pc.y + pc.wh > b[1];
 
 /** Hero, cars and every foreground piece standing in front of them, back to front. */
 function drawActors() {
@@ -1176,6 +1210,38 @@ function drawActors() {
   }
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.draw();
+}
+
+/**
+ * Wet-asphalt reflections: inside each puddle, rows of the lit frame above the
+ * puddle's mirror line are copied upside down, stretched and wobbled.
+ */
+function drawReflections() {
+  const m = G.map;
+  if (!m.puddleSpots) return;
+  let snap = false;
+  for (const s of m.puddleSpots) {
+    const cx = Math.round(s[0] * Z) - camL, cy = Math.round(s[1] * Z) - camT;
+    const rx = Math.max(3, Math.round(s[2] * Z)), ry = Math.max(2, Math.round(s[3] * Z));
+    if (cx + rx < 0 || cx - rx > W || cy + ry < 0 || cy - ry > H) continue;
+    if (!snap) { rcx.clearRect(0, 0, W, H); rcx.drawImage(vc, 0, 0); snap = true; }
+    const axis = Math.round(s[4] * Z) - camT;
+    for (let yy = cy - ry; yy <= cy + ry; yy++) {
+      if (yy < 0 || yy >= H) continue;
+      const e = (yy - cy) / ry;
+      const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - e * e)));
+      if (half < 1) continue;
+      const srcY = Math.round(axis - (yy - axis) * 0.62);
+      if (srcY < 0 || srcY >= H) continue;
+      const wob = Math.round(Math.sin(G.t * 2.4 + yy * 1.7) * 1.2);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.34 * (1 - e * e * 0.6);
+      const x0 = cx - half;
+      ctx.drawImage(rc, Math.max(0, x0 + wob), srcY, half * 2, 1, x0, yy, half * 2, 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 function renderLights() {
@@ -1253,7 +1319,7 @@ function drawPost() {
     const k = s.t / s.life;
     ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.85;
     ctx.fillStyle = s.c;
-    ctx.fillRect(Math.round(mx(s.x)), Math.round(my(s.y)), Math.round(s.w * Z * (0.6 + 0.4 * Math.sin(k * Math.PI))), s.h);
+    ctx.fillRect(mx(s.x), my(s.y), Math.max(1, Math.round(s.w * Z * (0.6 + 0.4 * Math.sin(k * Math.PI)))), 1);
   }
   // blinking beacons
   for (const L of m.lights) {
@@ -1381,16 +1447,16 @@ function render() {
   camL = Math.round(G.cam.x * Z - W / 2);
   camT = Math.round(G.cam.y * Z - H / 2);
   if (m.outdoor && camT < 0) drawSky();
-  if (m.pre) ctx.drawImage(m.pre, -camL, -camT);
-  else {
-    ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
-    ctx.drawImage(m.image, 0, 0);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-  }
+  ctx.drawImage(m.vimg, -camL, -camT);
   drawActors();
   renderLights();
+  drawReflections();
   drawPost();
   if (DEBUG) drawDebug();
+  if (window.Dbg && Dbg.on) Dbg.draw();
+  // blow the virtual frame up to the screen, pixel for pixel
+  screenCtx.imageSmoothingEnabled = false;
+  screenCtx.drawImage(vc, 0, 0, W * SC, H * SC);
 }
 
 // ================================================================ HUD canvases
@@ -1485,11 +1551,17 @@ $('#title').addEventListener('click', startGame);
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
-  const [town, home, hero] = await Promise.all([loadImg(MAPS.town.img), loadImg(MAPS.home.img), loadImg('assets/hero_sheet.png')]);
-  MAPS.town.image = town; MAPS.town.w = town.width; MAPS.town.h = town.height;
-  MAPS.home.image = home; MAPS.home.w = home.width; MAPS.home.h = home.height;
-  heroSheet = hero;
-  for (const m of [MAPS.town, MAPS.home]) buildForeground(m);
+  const maps = [MAPS.town, MAPS.home];
+  const imgs = await Promise.all([
+    ...maps.map((m) => loadImg(m.img)), ...maps.map((m) => loadImg(m.fgImg)), loadImg('assets/hero_px.png'),
+  ]);
+  maps.forEach((m, i) => {
+    m.vimg = imgs[i];
+    // world coordinates stay in the original picture's pixels (1752 x 2336)
+    m.w = 1752; m.h = 2336;
+    buildForeground(m, imgs[i + 2]);
+  });
+  heroSheet = imgs[4];
   buildCarSprites(MAPS.town);
   resize();
   const startMap = new URLSearchParams(location.search).get('map') === 'town' ? 'town' : 'home';

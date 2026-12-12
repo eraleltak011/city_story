@@ -12,11 +12,12 @@ const L = (o) => ({ i: 1, t: 'lamp', g: 0, gr: 0.45, ph: Math.random() * 10, ...
 // ---------------------------------------------------------------- TOWN
 const town = {
   id: 'town',
-  img: 'assets/map_town.png',
+  img: 'assets/map_town_px.png',
+  fgImg: 'assets/fg_town.png',
   outdoor: true,
   heroH: 142,               // hero height in source px on this map
   bg: '#0b1222',
-  ambient: [128, 138, 196],
+  ambient: [92, 104, 168],      // deep blue-black multiply
   walk: [[0, 440, 1659, 2208]].map(R),
   blocks: [
     [35, 440, 115, 505], [720, 440, 800, 505], [1390, 440, 1470, 505],            // palm planters
@@ -40,6 +41,7 @@ const town = {
     [1440, 960, 1488, 1105], [1448, 1158, 1502, 1300], [1462, 1298, 1488, 1335],
     [1495, 795, 1659, 1310],                                                       // right buildings
     [0, 1470, 712, 1955],                                                          // apartment block
+    [283, 1950, 326, 1985], [497, 1950, 656, 1986],                               // door plant / planter boxes
     [0, 1950, 212, 1998],                                                          // bicycle
     [220, 2035, 262, 2095], [0, 2038, 208, 2095], [286, 2035, 502, 2095], [616, 2026, 662, 2100],
     [962, 1500, 994, 1542], [1003, 1508, 1052, 1562],
@@ -116,11 +118,12 @@ const town = {
 // ---------------------------------------------------------------- HOME
 const home = {
   id: 'home',
-  img: 'assets/map_home.png',
+  img: 'assets/map_home_px.png',
+  fgImg: 'assets/fg_home.png',
   outdoor: false,
   heroH: 236,
   bg: '#171b24',
-  ambient: [150, 136, 168],
+  ambient: [132, 118, 158],
   walk: [[118, 792, 1545, 1712], [585, 1700, 1075, 1875], [748, 1860, 912, 1998]].map(R),
   blocks: [
     [520, 780, 1140, 848],      // DJ desk
@@ -256,11 +259,12 @@ town.carSprite = {
   head: [777, 860], tail: [1034, 856],                 // lamp positions (car faces left)
 };
 
-// wet patches on the asphalt: [cx, cy, rx, ry]
+// wet patches on the asphalt: [cx, cy, rx, ry, mirrorLineY] — the mirror line is
+// where the reflected things stand (lamp bases, shop fronts...)
 town.puddleSpots = [
-  [216, 700, 46, 12], [676, 708, 52, 11], [1140, 700, 40, 11], [1300, 712, 56, 10], [1662, 704, 42, 11],
-  [470, 1490, 118, 16], [950, 1492, 80, 14], [1420, 1330, 36, 40], [1380, 1120, 30, 26],
-  [395, 2300, 60, 13], [880, 2296, 70, 12], [1180, 2304, 60, 12], [1580, 2300, 50, 12],
+  [216, 704, 52, 14, 500], [676, 708, 56, 13, 500], [1140, 704, 46, 13, 500], [1300, 712, 60, 12, 500], [1662, 706, 46, 13, 500],
+  [470, 1492, 124, 18, 1335], [950, 1494, 88, 16, 1335], [1420, 1330, 36, 36, 1240], [1380, 1120, 30, 24, 1030],
+  [395, 2300, 64, 15, 2050], [880, 2296, 74, 14, 2050], [1180, 2304, 66, 14, 2045], [1580, 2300, 54, 14, 2045],
 ];
 
 home.fg = [
@@ -276,6 +280,6 @@ home.fg = [
 
 home.deck = {
   platters: [{ x: 730, y: 660, rx: 42, ry: 23 }, { x: 998, y: 660, rx: 42, ry: 23 }],
-  meter: { x: 908, y: 640, w: 3, gap: 2, n: 8 },                   // LED ladder on the mixer
+  meter: { x: 907, y: 640, h: 28 },                                  // LED ladder on the mixer
   crt: [174, 1643, 254, 1699],                                      // CRT glass
 };

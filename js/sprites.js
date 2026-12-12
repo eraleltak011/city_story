@@ -7,39 +7,10 @@ const mk = (w, h) => {
   return c;
 };
 
-// Hero frame geometry in "art pixels". assets/hero_sheet.png is the 4x4 walk
-// sheet (rows: down, up, left, right) cut out of hero_4x4.png with a clean
-// alpha edge, stored at SP px per art pixel (built by tools/make_hero_sheet.html).
-const HERO = { W: 36, H: 56, FX: 18, FY: 54, SP: 6 };
-
-/** Resample a sheet by s with high quality (halving steps when shrinking a lot). */
-function scaleSheet(img, s) {
-  const tw = Math.round(img.width * s), th = Math.round(img.height * s);
-  let cur = img, cw = img.width, ch = img.height;
-  while (cw / 2 >= tw * 1.2) {
-    const n = mk(Math.round(cw / 2), Math.round(ch / 2)), g = n.getContext('2d');
-    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    g.drawImage(cur, 0, 0, n.width, n.height);
-    cur = n; cw = n.width; ch = n.height;
-  }
-  const out = mk(tw, th), g = out.getContext('2d');
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-  g.drawImage(cur, 0, 0, tw, th);
-  return out;
-}
-
-/** Soft oval contact shadow (dark warm brown fading out). */
-const SHADOW = (() => {
-  const c = mk(64, 24), g = c.getContext('2d');
-  g.translate(32, 12); g.scale(1, 12 / 32);
-  const gr = g.createRadialGradient(0, 0, 0, 0, 0, 32);
-  gr.addColorStop(0, 'rgba(22,12,8,.62)');
-  gr.addColorStop(0.55, 'rgba(22,12,8,.42)');
-  gr.addColorStop(1, 'rgba(22,12,8,0)');
-  g.fillStyle = gr;
-  g.fillRect(-32, -32, 64, 64);
-  return c;
-})();
+// Hero frame geometry in pixels. assets/hero_px.png is the 4x4 walk sheet
+// (rows: down, up, left, right) at one art pixel = one virtual pixel,
+// built by tools/build_px.html from the cut-out hero sheet.
+const HERO = { W: 36, H: 56, FX: 18, FY: 54 };
 
 /** Build a canvas from a string bitmap + palette. */
 function bitmap(rows, pal) {
