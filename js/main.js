@@ -40,7 +40,9 @@ const G = {
   cars: [], carT: 2.5,
   rain: [], ripples: [], sparkles: [], splashes: [], notes: [], glass: [],
   noteT: 0,
+  sky: 'rain',
 };
+try { const v = localStorage.getItem('cityfm.sky'); if (['rain', 'clear', 'day'].includes(v)) G.sky = v; } catch (e) { /* private mode */ }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -251,6 +253,7 @@ function setMap(id) {
   if (!G.map.grid) buildGrid(G.map);
   G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
   if (G.map.windowGlass) initGlass();
+  if (G.sky === 'day') ensureDay(G.map);
 }
 
 // ================================================================ dialog
@@ -401,7 +404,7 @@ const ACTIONS = {
     await say(['レコードワゴン。', '「CITY POP」と書かれたジャケットがぎっしり詰まっている。']);
   },
   async bed() {
-    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', '……でも今夜は、まだ眠れそうにない。'], ['少しだけ横になる', 'やめる']);
+    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', bySky('……でも今夜は、まだ眠れそうにない。', '……でも今夜は、まだ眠れそうにない。', '……昼寝には、ちょうどいい時間かも。')], ['少しだけ横になる', 'やめる']);
     if (c === 0) {
       G.mode = 'transition';
       $('#fade').classList.add('on');
@@ -411,12 +414,16 @@ const ACTIONS = {
       $('#fade').classList.remove('on');
       await wait(500);
       G.mode = 'play';
-      await say(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。']);
+      await say(bySky(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……しんとした静けさで目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……少しうとうとしていたみたい。', '窓から、午後の光がさしこんでいる。']));
     }
   },
   async tv() {
     if (G.tvOn) {
-      const c = await say(['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、朝まで小雨が続くでしょう』'], ['テレビを消す', 'そのままにする']);
+      const c = await say(bySky(
+        ['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、朝まで小雨が続くでしょう』'],
+        ['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、雲ひとつない星空が広がるでしょう』'],
+        ['昼のテレビ。のんびりした天気予報が流れている。', '『湾岸エリアは一日中、さわやかな晴れ模様です』'],
+      ), ['テレビを消す', 'そのままにする']);
       if (c === 0) { G.tvOn = false; audio.click(); }
     } else {
       const c = await say(['テレビは消えている。'], ['つける', 'やめる']);
@@ -436,12 +443,12 @@ const ACTIONS = {
     await say(['観葉植物のパキラ。名前は「ボサノバ」。', 'ちょっと元気がない。明日は水をあげよう。']);
   },
   async door() {
-    const c = await say(['玄関のドア。外は小雨みたいだ。'], ['外に出る', 'やめる']);
+    const c = await say([bySky('玄関のドア。外は小雨みたいだ。', '玄関のドア。今夜は星が見えそうだ。', '玄関のドア。外はいい天気みたいだ。')], ['外に出る', 'やめる']);
     if (c === 0) goTo('town', MAPS.home.triggers[0].spawn, 0);
   },
   // ---- town
-  async records() { await enterShop('records', ['RECORDS ― 深夜3時まで営業中。', 'ガラス越しに、レコードを掘る人影が見える。']); },
-  async cafe() { await enterShop('cafe', ['CAFE ― 深夜2時まで営業中。', 'コーヒーの香りと、窓ガラスをつたう雨粒。']); },
+  async records() { await enterShop('records', [bySky('RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 営業中。'), 'ガラス越しに、レコードを掘る人影が見える。']); },
+  async cafe() { await enterShop('cafe', [bySky('CAFE ― 深夜2時まで営業中。', 'CAFE ― 深夜2時まで営業中。', 'CAFE ― 営業中。'), bySky('コーヒーの香りと、窓ガラスをつたう雨粒。', 'コーヒーの香りと、かすかなジャズ。', '昼下がりの、コーヒーのいい香り。')]); },
   async diner() { await enterShop('diner', ['赤白のオーニング。「24 HOURS」の札がかかっている。', '夜通しあいている小さなダイナーだ。']); },
   async board() {
     await say(['黒板メニュー。', '「本日のおすすめ：ナポリタン ／ クリームソーダ ／ 夜ふかしプリン」']);
@@ -464,23 +471,27 @@ const ACTIONS = {
   },
   async fm() { await enterShop('studio', ['CITY FM 80.5 ― ON AIR', 'ガラス越しに、深夜番組のDJブースが見える。', '入口のドアが少しだけ開いている……']); },
   async bench(it) {
-    const c = await say(['海沿いのベンチ。濡れていない側を見つけた。'], ['すわって海をながめる', 'やめる']);
+    const c = await say([bySky('海沿いのベンチ。濡れていない側を見つけた。', '海沿いのベンチ。夜風が気持ちいい。', '海沿いのベンチ。日なたがぽかぽかしている。')], ['すわって海をながめる', 'やめる']);
     if (c === 0) enterChill(it);
   },
   // ---- shops (shared)
   async exit() {
-    const c = await say(['入口のドア。外はまだ雨が降っている。'], ['外に出る', 'もう少しいる']);
+    const c = await say([bySky('入口のドア。外はまだ雨が降っている。', '入口のドア。外はしずかな夜だ。', '入口のドア。外はまだ明るい。')], ['外に出る', 'もう少しいる']);
     if (c === 0) { const t = G.map.triggers[0]; goTo('town', t.spawn, 0); }
   },
   // ---- RECORDS
   async recCounter() {
-    const c = await say(['「いらっしゃい。こんな雨の夜に来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'], ['おすすめを試聴する', '常連の話を聞く', 'やめる'], '店主');
+    const c = await say(bySky(
+      ['「いらっしゃい。こんな雨の夜に来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
+      ['「いらっしゃい。こんな夜更けに来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
+      ['「いらっしゃい。昼間から掘りに来るなんて、相当な好き者だね」', '「今日のおすすめは、この辺の盤かな」'],
+    ), ['おすすめを試聴する', '常連の話を聞く', 'やめる'], '店主');
     if (c === 0) await chooseSong(['「針、落としてみようか？」'], '店主');
     else if (c === 1) await say(['「この街のラジオ局のDJもね、よくここで掘っていくんだ」', '「深夜番組でかかってる曲、半分はうちの盤だよ。……たぶんね」'], null, '店主');
   },
   async recListen() {
     const ok = await chooseSong(['試聴コーナー。ヘッドホンとターンテーブルが並んでいる。', 'どの盤を聴いてみよう？']);
-    if (ok) await say(['ヘッドホンをかぶると、雨の音がすっと遠くなった。']);
+    if (ok) await say([bySky('ヘッドホンをかぶると、雨の音がすっと遠くなった。', 'ヘッドホンをかぶると、店のざわめきがすっと遠くなった。', 'ヘッドホンをかぶると、店のざわめきがすっと遠くなった。')]);
   },
   async recBin() {
     const finds = [
@@ -511,7 +522,7 @@ const ACTIONS = {
     const c = await say(['「いらっしゃい！ 好きな席にどうぞ」', '「ご注文は？」'], ['クリームソーダ', 'パンケーキ', 'ホットコーヒー', 'やめる'], 'ウェイトレス');
     const lines = [
       ['しゅわしゅわのメロンソーダに、まあるいアイス。', 'ストローでつつくと、ネオンみたいな緑色がゆれた。'],
-      ['バターがとけて、メープルシロップがつやつや光っている。', '深夜1時のパンケーキは、ちょっとした背徳の味。'],
+      ['バターがとけて、メープルシロップがつやつや光っている。', bySky('深夜1時のパンケーキは、ちょっとした背徳の味。', '深夜1時のパンケーキは、ちょっとした背徳の味。', '昼下がりのパンケーキは、ちょっとしたごほうびの味。')],
       ['おかわり自由のコーヒー。', '「眠れない夜は、うちで過ごすのがいちばんよ」'],
     ];
     if (c >= 0 && c < 3) { audio.select(); await say(lines[c], null, c === 2 ? 'ウェイトレス' : ''); }
@@ -530,9 +541,9 @@ const ACTIONS = {
   },
   // ---- CAFE
   async master() {
-    const c = await say(['「いらっしゃい。雨、まだ降ってるかい」'], ['いつものブレンド', 'クリームソーダ', 'ナポリタン', 'やめる'], 'マスター');
+    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'クリームソーダ', 'ナポリタン', 'やめる'], 'マスター');
     const lines = [
-      ['「いつものブレンドね。雨の日はこれに限るよ」', 'あたたかい。体の芯まで、ゆっくりしみわたる……'],
+      [bySky('「いつものブレンドね。雨の日はこれに限るよ」', '「いつものブレンドね。夜ふかしにはこれだよ」', '「いつものブレンドね。午後はこれに限るよ」'), 'あたたかい。体の芯まで、ゆっくりしみわたる……'],
       ['「深夜のクリームソーダ、いいねえ」', 'グラスの中で、小さな泡がのぼっていく。'],
       ['「ちょっと待ってな」', 'ケチャップの甘い香り。喫茶店のナポリタンは、なぜこんなにおいしいんだろう。'],
     ];
@@ -557,7 +568,7 @@ const ACTIONS = {
     const c = await say(['DJコンソール。ON AIRのランプが赤く灯っている。', 'マイクの前の椅子は空っぽ。……DJは休憩中らしい。'], ['次の曲をかける', 'そっとしておく']);
     if (c === 0) {
       const ok = await chooseSong(['フェーダーに指をかける。……どの盤にしよう？'], '');
-      if (ok) await say([`『……CITY FM 80.5、深夜のミッドナイトウォーク。お次は ${audio.title}』`, '自分の選んだ曲が、街じゅうのラジオから流れている。']);
+      if (ok) await say([bySky(`『……CITY FM 80.5、深夜のミッドナイトウォーク。お次は ${audio.title}』`, `『……CITY FM 80.5、深夜のミッドナイトウォーク。お次は ${audio.title}』`, `『……CITY FM 80.5、午後のサンセットドライブ。お次は ${audio.title}』`), '自分の選んだ曲が、街じゅうのラジオから流れている。']);
     }
   },
   async water() {
@@ -582,6 +593,31 @@ const ACTIONS = {
     if (c === 0) goTo('home', MAPS.town.triggers[0].spawn, 1);
   },
 };
+
+// ================================================================ weather / time switch
+const skyBtn = $('#hud button.sky');
+function applySkyUi() {
+  document.body.dataset.sky = G.sky;
+  skyBtn.textContent = SKY_INFO[G.sky].label;
+  skyBtn.setAttribute('aria-label', `天気・時間：${SKY_INFO[G.sky].name}`);
+}
+async function setSky(mode) {
+  if (G.skyBusy || mode === G.sky) return;
+  G.skyBusy = true;
+  const fade = G.mode === 'play' || G.mode === 'chill';
+  if (fade) { $('#fade').classList.add('on'); await wait(380); }
+  G.sky = mode;
+  try { localStorage.setItem('cityfm.sky', mode); } catch (e) { /* private mode */ }
+  if (mode === 'day') ensureDay(G.map);
+  G.ripples = []; G.splashes = [];
+  if (G.map.windowGlass) initGlass();
+  audio.setRain(mode === 'rain');
+  applySkyUi();
+  if (fade) { await wait(120); $('#fade').classList.remove('on'); }
+  toast(SKY_INFO[mode].name, 1800);
+  G.skyBusy = false;
+}
+const cycleSky = () => setSky(SKY_MODES[(SKY_MODES.indexOf(G.sky) + 1) % SKY_MODES.length]);
 
 async function enterShop(id, lines) {
   const c = await say(lines, ['入る', 'やめる']);
@@ -635,7 +671,7 @@ async function goTo(to, spawn, face) {
   $('#fade').classList.remove('on');
   await wait(380);
   G.mode = 'play';
-  toast(MAPS[to].title, 2000);
+  toast((G.sky === 'day' && MAPS[to].titleDay) || MAPS[to].title, 2000);
 }
 
 // ================================================================ input
@@ -813,6 +849,7 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyL') { fileInput.click(); return; }
     if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
     if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
+    if (c === 'KeyT') { cycleSky(); return; }
   }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
@@ -850,6 +887,7 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
+  if (a === 'sky') { cycleSky(); return; }
   if (a === 'help') {
     if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
     toggleHelp(); return;
@@ -964,7 +1002,7 @@ function animate(dt, sf) {
 function footstep() {
   const m = G.map, h = G.hero;
   audio.step(m.outdoor);
-  if (!m.outdoor) return;
+  if (!m.outdoor || G.sky !== 'rain') return;
   for (let i = 0; i < 5; i++) {
     G.splashes.push({ x: h.x + rnd(-4, 4) * m.hs, y: h.y + rnd(-1, 1) * m.hs, vx: rnd(-28, 28), vy: rnd(-55, -25), t: 0, life: rnd(0.22, 0.38) });
   }
@@ -1047,7 +1085,7 @@ function updateLights(dt) {
       case 'bass': v = audio.playing ? 0.2 + 1.3 * G.bass : 0.12; break;
       default: break;
     }
-    L._v = v;
+    L._v = v * skyLightK(L, G.map);
   }
 }
 
@@ -1064,8 +1102,8 @@ function spawnCar() {
   if (!cs || !cs.sprites) return;
   const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
   const len = cs.len;
-  const v = cs.sprites[(Math.random() * cs.sprites.length) | 0];
-  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: lane.dir > 0 ? v.right : v.left, len, cs };
+  const vi = (Math.random() * cs.sprites.length) | 0;
+  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, vi, len, cs };
   G.cars.push(c);
   const dy = Math.abs(G.hero.y - lane.y);
   const range = 260 * m.hs;
@@ -1087,7 +1125,7 @@ function newDrop(init) {
   };
 }
 function initGlass() {
-  const g = MAPS.home.windowGlass;
+  const g = G.map.windowGlass;
   G.glass = Array.from({ length: 22 }, () => ({ x: g.x + Math.random() * g.w, y: g.y + Math.random() * g.h, v: rnd(4, 26), len: (Math.random() * 3 + 1) | 0 }));
 }
 function burstNotes(n, x, y) {
@@ -1103,7 +1141,7 @@ function updateFx(dt) {
   const m = G.map;
   // rain + ripples
   if (m.outdoor) {
-    for (const d of G.rain) {
+    if (G.sky === 'rain') for (const d of G.rain) {
       d.y += d.v * dt; d.x -= d.v * 0.22 * dt;
       if (d.y >= d.land) {
         if (G.ripples.length < 70 && (d.near || Math.random() < 0.5)) {
@@ -1113,7 +1151,7 @@ function updateFx(dt) {
         Object.assign(d, newDrop(false));
       }
     }
-    spawnPuddleRipples(dt);
+    if (G.sky === 'rain') spawnPuddleRipples(dt);
     // sea glints
     const sea = m.sea;
     const vx0 = camL / Z, vy0 = camT / Z, vx1 = (camL + W) / Z, vy1 = (camT + H) / Z;
@@ -1128,7 +1166,7 @@ function updateFx(dt) {
         n -= 1;
       }
     }
-  } else if (m.windowGlass) {
+  } else if (m.windowGlass && G.sky === 'rain') {
     // window rain on the glass
     const g = m.windowGlass;
     for (const d of G.glass) {
@@ -1190,14 +1228,26 @@ function update(dt) {
 const wsx = (x) => Math.round(x * Z) - camL;  // world -> virtual pixel grid
 const wsy = (y) => Math.round(y * Z) - camT;
 
+const STARS = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random() * 6, Math.random() < 0.15]);
 function drawSky() {
   const h = -camT;
   const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#02030a');
-  g.addColorStop(0.65, '#0a1224');
-  g.addColorStop(1, '#1a3048');
+  const stops = G.sky === 'day' ? ['#5f9fd8', '#8ec3ea', '#cfe3ee'] : G.sky === 'clear' ? ['#03051a', '#0c1838', '#1c3658'] : ['#02030a', '#0a1224', '#1a3048'];
+  g.addColorStop(0, stops[0]);
+  g.addColorStop(0.65, stops[1]);
+  g.addColorStop(1, stops[2]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, h);
+  if (G.sky === 'clear') {
+    // stars: fixed to the sky, a few twinkling
+    for (const [sx, sy, ph, big] of STARS) {
+      const y = Math.round(sy * h * 0.9);
+      ctx.globalAlpha = 0.45 + 0.4 * Math.sin(G.t * 1.7 + ph) * (big ? 1 : 0.5);
+      ctx.fillStyle = big ? '#fff6d8' : '#c8d8ff';
+      ctx.fillRect(Math.round(sx * W), y, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawMoon() {
@@ -1224,9 +1274,11 @@ function drawMoon() {
 
 function drawCar(c) {
   const cs = c.cs;
+  const set = (G.sky === 'day' && cs.spritesDay) || cs.sprites;
+  c.spr = set[c.vi][c.dir > 0 ? 'right' : 'left'];
   const x = Math.round(c.x * Z) - camL, top = Math.round(c.y * Z) - cs.foot - camT;
   // faint mirror image on the wet asphalt
-  ctx.globalAlpha = 0.18;
+  ctx.globalAlpha = G.sky === 'rain' ? 0.18 : 0.08;
   ctx.setTransform(1, 0, 0, -0.5, x, top + cs.foot + Math.round(cs.foot * 0.5));
   ctx.drawImage(c.spr, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1301,7 +1353,7 @@ function drawHero() {
 
 /** Draw one masked foreground piece exactly over the map. */
 function drawFg(pc) {
-  ctx.drawImage(pc.img, pc.sx, pc.sy, pc.w, pc.h, pc.vx - camL, pc.vy - camT, pc.w, pc.h);
+  ctx.drawImage((G.sky === 'day' && pc.imgDay) || pc.img, pc.sx, pc.sy, pc.w, pc.h, pc.vx - camL, pc.vy - camT, pc.w, pc.h);
 }
 const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.ww > b[0] && pc.y < b[3] && pc.y + pc.wh > b[1];
 
@@ -1343,7 +1395,7 @@ function drawReflections() {
       if (srcY < 0 || srcY >= H) continue;
       const wob = Math.round(Math.sin(G.t * 2.4 + yy * 1.7) * 1.2);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.34 * (1 - e * e * 0.6);
+      ctx.globalAlpha = (G.sky === 'day' ? 0.16 : 0.34) * (1 - e * e * 0.6);
       const x0 = cx - half;
       ctx.drawImage(rc, Math.max(0, x0 + wob), srcY, half * 2, 1, x0, yy, half * 2, 1);
     }
@@ -1359,7 +1411,7 @@ function renderLights() {
   const s = Z / K;
   lx.globalCompositeOperation = 'source-over';
   lx.globalAlpha = 1;
-  lx.fillStyle = `rgb(${m.ambient})`;
+  lx.fillStyle = `rgb(${ambientOf(m)})`;
   lx.fillRect(0, 0, LW, LH);
   lx.globalCompositeOperation = 'lighter';
   gx.globalCompositeOperation = 'source-over';
@@ -1385,7 +1437,7 @@ function renderLights() {
     }
   }
   // headlights
-  for (const c of G.cars) {
+  for (const c of G.sky === 'day' ? [] : G.cars) {
     const cs = c.cs;
     const hx = (c.dir > 0 ? c.x + c.len - cs.headX : c.x + cs.headX) * s - bx;
     const hy = (c.y - cs.headY) * s - by;
@@ -1420,7 +1472,7 @@ function renderLights() {
 function drawPost() {
   const m = G.map, t = G.t;
   const u = K;
-  if (m.outdoor && camT < 0) drawMoon();
+  if (m.outdoor && camT < 0 && G.sky === 'clear') drawMoon();
   ctx.globalCompositeOperation = 'lighter';
   // sea glints: 1-2px horizontal flecks at the picture's own density
   for (const s of G.sparkles) {
@@ -1462,8 +1514,8 @@ function drawPost() {
     ctx.fillRect(wsx(s.x), wsy(s.y), u, u);
   }
   if (!m.outdoor) drawHomeOverlays();
-  // glass rain (home)
-  if (m.windowGlass) {
+  // rain running down the window glass
+  if (m.windowGlass && G.sky === 'rain') {
     ctx.fillStyle = '#b8c8ff';
     ctx.globalAlpha = 0.28;
     const hu = Math.max(1, Math.round(K / 2));
@@ -1481,7 +1533,7 @@ function drawPost() {
   }
   ctx.globalAlpha = 1;
   // rain (screen space)
-  if (m.outdoor) {
+  if (m.outdoor && G.sky === 'rain') {
     const ru = Math.max(1, Math.round(K / 2));
     for (const pass of [0, 1]) {
       ctx.fillStyle = pass ? 'rgba(214,228,255,.55)' : 'rgba(160,180,230,.28)';
@@ -1555,7 +1607,7 @@ function render() {
   camL = Math.round(G.cam.x * Z - W / 2);
   camT = Math.round(G.cam.y * Z - H / 2);
   if (m.outdoor && camT < 0) drawSky();
-  ctx.drawImage(m.vimg, -camL, -camT);
+  ctx.drawImage(G.sky === 'day' ? m.vimgDay : m.vimg, -camL, -camT);
   drawActors();
   renderLights();
   drawReflections();
@@ -1645,12 +1697,17 @@ function loop(now) {
 async function startGame() {
   if (G.mode !== 'title') return;
   audio.init();
+  audio.setRain(G.sky === 'rain', 0.05);
   audio.setOutdoor(G.map.outdoor, 0.05);
   audio.play(0);
   $('#title').classList.add('hide');
   G.mode = 'play';
   await wait(700);
-  await say(['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。']);
+  await say(bySky(
+    ['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。'],
+    ['深夜1時。窓の外は、しずかな星空。', '……少しだけ、夜の街を歩こうかな。'],
+    ['午後3時。窓の外は、いい天気。', '……少しだけ、街を歩こうかな。'],
+  ));
   toast(IS_PC
     ? '矢印キー / WASD：移動（Shiftではや歩き）\nクリック：そこへ歩く　長押し：カーソルの方へ\nSpace / Enter：しらべる・会話を送る'
     : '左下をドラッグ：移動\nマップをタップ：そこへ歩く\nCHECK：しらべる', 5200);
@@ -1675,6 +1732,7 @@ async function boot() {
   const q = new URLSearchParams(location.search).get('map');
   const startMap = MAPS[q] ? q : 'home';
   setMap(startMap);
+  applySkyUi();
   const sp = G.map.start;
   G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0;
   updateCamera(0, true);

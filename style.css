@@ -63,6 +63,9 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 #hud .btns button:active, #hud .btns button.pressed { transform: translateY(2px); box-shadow: inset 0 -1px 0 #120a2a, inset 0 0 0 1px var(--cyan); color: var(--cyan); }
 #hud .btns button[data-a="load"] { flex: 1.3; color: var(--yellow); }
 #hud .btns button.help { flex: .55; color: var(--cyan); }
+#hud .btns button.sky { flex: .55; color: #8fd8ff; }
+body[data-sky="clear"] #hud .btns button.sky { color: var(--yellow); }
+body[data-sky="day"] #hud .btns button.sky { color: #ffae5a; }
 body.helpOpen #hud .btns button.help { box-shadow: inset 0 -1px 0 #120a2a, inset 0 0 0 1px var(--cyan); }
 
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }

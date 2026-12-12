@@ -13,6 +13,12 @@ const L = (o) => ({ i: 1, t: 'lamp', g: 0, gr: 0.45, ph: Math.random() * 10, ...
 const town = {
   id: 'town',
   title: 'SEASIDE AVENUE ― AM 1:24',
+  titleDay: 'SEASIDE AVENUE ― PM 3:10',
+  // daytime: wash the painted night sky and sea (display units)
+  dayWash: [
+    { r: [0, 0, 1659, 118], top: '#8ec3ea', bottom: '#cfe3ee', k: 0.62, keepBright: true },
+    { r: [0, 112, 1659, 372], top: '#5aa2cc', bottom: '#3f86b4', k: 0.32 },
+  ],
   src: 'assets/map_town.png',            // original picture (tools/build_px.html)
   img: 'assets/map_town_px.png',
   fgImg: 'assets/fg_town.png',
@@ -183,6 +189,7 @@ const home = {
   ],
   triggers: [{ rect: R([752, 1952, 908, 1998]), to: 'town', spawn: P(375, 2018), face: 0 }],
   windowGlass: R([452, 262, 1145, 528]),
+  dayWash: [{ r: [452, 262, 1145, 528], top: '#a4d4f4', bottom: '#dceef7', k: 0.74 }],
   noteSpots: [P(690, 635), P(962, 635), P(578, 540), P(1080, 540)],
   start: P(830, 1230),
 };
@@ -201,6 +208,7 @@ const interior = (o) => ({ outdoor: false, heroH: 236, bg: '#120e14', walk: [[11
 const records = interior({
   id: 'records',
   title: 'RECORDS ― 深夜3時まで営業',
+  titleDay: 'RECORDS ― OPEN',
   src: 'assets/map_records.jpeg', img: 'assets/map_records_px.png', fgImg: 'assets/fg_records.png',
   ambient: [150, 128, 150],
   walk: [[110, 790, 1548, 1712]],
@@ -297,6 +305,7 @@ const diner = interior({
 const cafe = interior({
   id: 'cafe',
   title: 'CAFE ― 深夜2時まで営業',
+  titleDay: 'CAFE ― OPEN',
   src: 'assets/map_cafe.jpeg', img: 'assets/map_cafe_px.png', fgImg: 'assets/fg_cafe.png',
   ambient: [140, 116, 118],
   walk: [[110, 620, 1548, 1712]],
@@ -344,6 +353,8 @@ const cafe = interior({
 const studio = interior({
   id: 'studio',
   title: 'CITY FM 80.5 ― STUDIO',
+  windowGlass: R([505, 262, 1158, 572]),
+  dayWash: [{ r: [505, 262, 1158, 572], top: '#a4d4f4', bottom: '#dceef7', k: 0.74 }],
   src: 'assets/map_studio.jpeg', img: 'assets/map_studio_px.png', fgImg: 'assets/fg_studio.png',
   ambient: [112, 116, 158],
   walk: [[110, 785, 1548, 1712]],

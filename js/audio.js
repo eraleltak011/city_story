@@ -170,11 +170,18 @@ class AudioEngine {
     param.linearRampToValueAtTime(v, t + dur);
   }
 
+  /** Rain ambience on/off (weather switch). */
+  rainK() { return this.rainOn === false ? 0 : 1; }
+  setRain(on, dur = 0.8) {
+    this.rainOn = on;
+    if (!this.ctx) return;
+    this.ramp(this.rainGain.gain, (this.outdoor ? 0.2 : 0.035) * this.rainK(), dur);
+  }
   /** Indoor/outdoor acoustic mix. */
   setOutdoor(out, dur = 0.5) {
     if (!this.ctx) return;
     this.outdoor = out;
-    this.ramp(this.rainGain.gain, out ? 0.2 : 0.035, dur);
+    this.ramp(this.rainGain.gain, (out ? 0.2 : 0.035) * this.rainK(), dur);
     this.ramp(this.rumble.gain, out ? 0.16 : 0.05, dur);
     this.ramp(this.rainLP.frequency, out ? 5200 : 700, dur);
     this.ramp(this.mfilt.frequency, out ? 9000 : 20000, dur);
@@ -184,7 +191,7 @@ class AudioEngine {
     if (!this.ctx) return;
     this.ramp(this.mvol.gain, on ? 1 : (this.outdoor ? 0.82 : 1), 1.2);
     this.ramp(this.mfilt.frequency, on ? 20000 : (this.outdoor ? 9000 : 20000), 1.2);
-    this.ramp(this.rainGain.gain, on ? 0.12 : (this.outdoor ? 0.2 : 0.035), 1.2);
+    this.ramp(this.rainGain.gain, (on ? 0.12 : (this.outdoor ? 0.2 : 0.035)) * this.rainK(), 1.2);
   }
   duck(v, dur) { if (this.ctx) this.ramp(this.master.gain, v, dur); }
 
