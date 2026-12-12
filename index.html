@@ -14,9 +14,9 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<aside id="pcHelp">
-  <h2>CONTROLS</h2>
-  <dl>
+<aside id="help">
+  <h2>CONTROLS <small>? で開閉</small></h2>
+  <dl class="pc">
     <dt>↑↓←→ / WASD</dt><dd>移動</dd>
     <dt>Shift + 移動</dt><dd>はや歩き</dd>
     <dt>クリック</dt><dd>そこへ歩く（物をクリックで近づいて調べる）</dd>
@@ -27,7 +27,16 @@
     <dt>M / N</dt><dd>次の曲 / 前の曲</dd>
     <dt>P</dt><dd>再生・停止</dd>
     <dt>L</dt><dd>手持ちの音源を読み込む</dd>
+    <dt>H / ?</dt><dd>このガイドを開閉</dd>
   </dl>
+  <dl class="sp">
+    <dt>ドラッグ</dt><dd>その場にパッドが出て移動</dd>
+    <dt>タップ</dt><dd>そこへ歩く（物をタップで近づいて調べる）</dd>
+    <dt>CHECK</dt><dd>しらべる・会話を送る</dd>
+    <dt>カセット</dt><dd>タップで次の曲</dd>
+    <dt>LOAD</dt><dd>手持ちの音源を読み込む</dd>
+  </dl>
+  <p class="close sp">タップで閉じる</p>
 </aside>
 <div id="frame">
   <canvas id="c"></canvas>
@@ -48,6 +57,7 @@
       <button data-a="play" aria-label="再生/停止" id="playBtn">▶</button>
       <button data-a="next" aria-label="次の曲">▶▶</button>
       <button data-a="load" aria-label="音源を読み込む">LOAD</button>
+      <button data-a="help" aria-label="操作ガイド" class="help">?</button>
     </div>
   </div>
 
@@ -83,8 +93,8 @@
 </div>
 <script src="js/data.js" defer></script>
 <script src="js/sprites.js" defer></script>
+<script src="js/layers.js" defer></script>
 <script src="js/audio.js" defer></script>
-<script src="js/hero_sheet.js" defer></script>
 <script src="js/main.js" defer></script>
 </body>
 </html>

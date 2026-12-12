@@ -108,12 +108,8 @@ const town = {
     { id: 'apt', icon: '!', hit: [320, 1790, 430, 1955], zone: [318, 1945, 432, 2040], spot: [375, 2012], face: 1 },
   ],
   triggers: [{ rect: R([334, 1950, 416, 1986]), to: 'home', spawn: P(830, 1870), face: 1 }],
-  puddles: [
-    [0, 445, 1659, 600], [0, 600, 1659, 850], [0, 850, 1215, 912], [0, 1268, 1215, 1370], [1205, 850, 1430, 1370],
-    [1425, 790, 1495, 1370], [0, 1370, 1659, 1470], [712, 1470, 948, 2212], [0, 1955, 1659, 2212],
-  ].map(R),
   sea: R([0, 118, 1659, 368]),
-  lanes: [{ y: 716 * S, dir: -1 }, { y: 1458 * S, dir: 1 }],
+  lanes: [{ y: 782, dir: -1 }, { y: 1540, dir: 1 }],   // car baselines, source px
   start: P(375, 2012),
 };
 
@@ -147,7 +143,7 @@ const home = {
     L({ x: 842, y: 468, r: 65, c: '#ff4fa8', t: 'neon', i: 0.45, g: 0.6 }),
     L({ x: 500, y: 448, r: 55, c: '#40e8ff', t: 'neon', i: 0.4, g: 0.6 }),
     L({ x: 557, y: 420, r: 170, c: '#ff7a30', t: 'twinkle', i: 0.5, g: 0.4, gr: 0.6 }),
-    L({ x: 557, y: 279, r: 40, c: '#ff2020', t: 'blink', p: 2.6, g: 1.1, gr: 0.8, dot: '#ff6a6a' }),
+    L({ x: 557, y: 279, r: 40, c: '#ff2020', t: 'blink', p: 3.4, g: 1.1, gr: 0.8, dot: '#ff6a6a' }),
     L({ x: 640, y: 352, r: 34, c: '#ff2020', t: 'blink', p: 3.1, g: 1.0, gr: 0.8, dot: '#ff6a6a' }),
     L({ x: 908, y: 358, r: 34, c: '#ff2020', t: 'blink', p: 2.8, g: 1.0, gr: 0.8, dot: '#ff6a6a' }),
     L({ x: 1052, y: 332, r: 34, c: '#ff2020', t: 'blink', p: 3.4, g: 1.0, gr: 0.8, dot: '#ff6a6a' }),
@@ -186,3 +182,100 @@ for (const m of [town, home]) {
 }
 
 const MAPS = { town, home };
+
+// =============================================================
+//  Depth + life layers, written straight in SOURCE-IMAGE pixels.
+//  fg   : pieces cut out of the map image and redrawn over anyone whose
+//         feet are above (north of) the piece's base line.
+//           s     -> shapes whose background is keyed out (key)
+//           solid -> shapes copied as-is
+//         shapes: {r:[x0,y0,x1,y1]} {e:[cx,cy,rx,ry]} {p:[x,y,x,y,...]}
+// =============================================================
+const rr = (x0, y0, x1, y1) => ({ r: [x0, y0, x1, y1] });
+const el = (cx, cy, rx, ry) => ({ e: [cx, cy, rx, ry] });
+const lamp = (x0, x1) => ({ base: 498, key: 'sea', s: [rr(x0, 240, x1, 302), rr(x0 + 10, 300, x1 - 10, 440), rr(x0 + 3, 428, x1 - 2, 498)] });
+const palm = (cx, cy, rx, trunk, pl) => ({ base: 505, key: 'sea', s: [el(cx, cy, rx, 74), { p: trunk }], solid: [pl] });
+
+town.fg = [
+  // promenade
+  palm(84, 292, 84, [70, 505, 88, 505, 95, 318, 77, 318], rr(39, 475, 121, 532)),
+  palm(787, 292, 76, [789, 505, 807, 505, 809, 318, 791, 318], rr(758, 475, 841, 532)),
+  palm(1508, 290, 87, [1499, 505, 1517, 505, 1513, 318, 1495, 318], rr(1468, 475, 1551, 533)),
+  lamp(196, 236), lamp(652, 692), lamp(1119, 1159), lamp(1641, 1681),
+  { base: 622, solid: [rr(289, 433, 312, 492), rr(278, 430, 292, 622)] },                 // traffic signal
+  { base: 620, solid: [rr(544, 440, 584, 540), rr(557, 538, 569, 620)] },                 // yield / crossing sign
+  { base: 622, solid: [rr(1, 560, 254, 622)] },                                           // guard rails
+  { base: 622, solid: [rr(597, 560, 827, 622)] },
+  { base: 622, solid: [rr(1597, 558, 1752, 622)] },
+  { base: 622, solid: [rr(1463, 548, 1505, 622)] },                                       // hydrant
+  { base: 622, solid: [rr(905, 560, 925, 622)] },                                         // bollards
+  { base: 622, solid: [rr(1083, 560, 1102, 622)] },
+  { base: 622, solid: [rr(1318, 560, 1337, 622)] },
+  // parked car
+  { base: 899, solid: [{ p: [767, 825, 785, 810, 847, 803, 870, 788, 888, 782, 965, 782, 996, 790, 1025, 800, 1036, 805, 1044, 838, 1044, 874, 1005, 881, 990, 900, 950, 894, 845, 891, 820, 900, 799, 889, 769, 876, 763, 853] }] },
+  // north-side street furniture of the middle block
+  { base: 942, solid: [rr(544, 746, 584, 800), rr(555, 798, 568, 942)] },
+  { base: 936, solid: [rr(1123, 757, 1153, 810), rr(1131, 808, 1146, 936)] },
+  { base: 940, solid: [rr(1207, 746, 1249, 802), rr(1220, 800, 1235, 940)] },
+  { base: 934, solid: [rr(1093, 873, 1109, 934)] },
+  { base: 934, solid: [rr(1185, 873, 1202, 934)] },
+  { base: 934, solid: [rr(603, 873, 750, 934)] },
+  { base: 1032, solid: [rr(1494, 696, 1588, 852), rr(1528, 850, 1558, 1032)] },          // utility pole
+  { base: 1300, solid: [rr(876, 1153, 1218, 1212)] },                                     // CAFE awning
+  { base: 1300, solid: [rr(1607, 1188, 1752, 1242)] },                                    // shop awning (right)
+  { base: 1380, solid: [rr(290, 1298, 347, 1382)] },                                      // potted plant
+  { base: 1380, solid: [rr(658, 1318, 737, 1382)] },                                      // planter box
+  { base: 1400, solid: [rr(850, 1303, 928, 1400)] },                                      // cafe board
+  { base: 1375, solid: [rr(1053, 1312, 1159, 1377)] },                                    // stools
+  { base: 1345, solid: [rr(1210, 1218, 1262, 1347)] },                                    // cafe plant
+  { base: 1368, solid: [rr(1535, 1273, 1577, 1370)] },
+  { base: 1434, solid: [rr(1549, 1372, 1568, 1434)] },
+  { base: 1712, solid: [rr(736, 1311, 793, 1370), rr(739, 1366, 763, 1712)] },           // curved street lamp
+  // south block
+  { base: 1682, solid: [rr(1009, 1526, 1058, 1600), rr(1026, 1598, 1041, 1682)] },        // yield sign
+  { base: 1997, solid: [rr(1021, 1803, 1102, 1997)] },                                    // phone booth
+  { base: 2010, solid: [rr(1, 1886, 188, 1947)] },                                        // shop awning (left)
+  { base: 2010, solid: [rr(334, 1901, 455, 1939)] },                                      // apartment canopy
+  { base: 2040, solid: [rr(1224, 1891, 1463, 1942)] },                                    // CITY FM canopy
+  { base: 2042, solid: [rr(696, 1888, 748, 2042)] },                                      // mailbox + bins
+  { base: 2102, solid: [rr(296, 1990, 343, 2102)] },                                      // potted plant
+  { base: 2117, solid: [rr(71, 2018, 221, 2117)] },                                       // bicycle
+  { base: 2130, solid: [rr(1457, 2038, 1523, 2130)] },                                    // A-board
+  { base: 2212, solid: [rr(204, 1786, 302, 1912), rr(240, 1760, 264, 2212)] },           // utility pole
+  { base: 2217, solid: [rr(1, 2153, 217, 2217)] },
+  { base: 2217, solid: [rr(304, 2150, 528, 2217)] },                                      // bike racks
+  { base: 2217, solid: [rr(649, 2143, 696, 2217)] },                                      // hydrant
+  { base: 2217, solid: [rr(1062, 2026, 1093, 2217), rr(1103, 2022, 1151, 2086), rr(1120, 2084, 1132, 2217)] },
+  { base: 2220, solid: [rr(1470, 2153, 1740, 2220)] },
+];
+
+// the parked car doubles as the moving-car sprite
+town.carSprite = {
+  box: [760, 778, 1048, 902], base: 899,
+  poly: town.fg.find((f) => f.base === 899).solid[0].p,
+  head: [777, 860], tail: [1034, 856],                 // lamp positions (car faces left)
+};
+
+// wet patches on the asphalt: [cx, cy, rx, ry]
+town.puddleSpots = [
+  [216, 700, 46, 12], [676, 708, 52, 11], [1140, 700, 40, 11], [1300, 712, 56, 10], [1662, 704, 42, 11],
+  [470, 1490, 118, 16], [950, 1492, 80, 14], [1420, 1330, 36, 40], [1380, 1120, 30, 26],
+  [395, 2300, 60, 13], [880, 2296, 70, 12], [1180, 2304, 60, 12], [1580, 2300, 50, 12],
+];
+
+home.fg = [
+  { base: 895, solid: [rr(546, 728, 1206, 896)] },                                        // DJ desk front edge
+  { base: 851, key: 'wood', s: [rr(1208, 740, 1404, 852)] },                              // record wagon
+  { base: 1234, key: 'wood', s: [rr(1530, 1110, 1630, 1236)], solid: [rr(1495, 873, 1642, 1112)] }, // keyboard
+  { base: 1458, key: 'wood', s: [el(1538, 1262, 100, 108)], solid: [rr(1512, 1340, 1612, 1460)] },  // plant
+  { base: 1478, solid: [rr(119, 1378, 339, 1480)] },                                      // bed (foot end)
+  { base: 1566, solid: [rr(119, 1410, 240, 1566), el(180, 1388, 43, 67)] },               // night stand + lamp
+  { base: 1806, key: 'wood', s: [rr(1516, 1495, 1642, 1806)] },                           // rhythm rack
+  { base: 1811, solid: [{ p: [170, 1590, 310, 1590, 312, 1695, 342, 1700, 342, 1810, 128, 1810, 130, 1700, 165, 1695] }, rr(353, 1683, 494, 1811)] }, // CRT + crate
+];
+
+home.deck = {
+  platters: [{ x: 730, y: 660, rx: 42, ry: 23 }, { x: 998, y: 660, rx: 42, ry: 23 }],
+  meter: { x: 908, y: 640, w: 3, gap: 2, n: 8 },                   // LED ladder on the mixer
+  crt: [174, 1643, 254, 1699],                                      // CRT glass
+};

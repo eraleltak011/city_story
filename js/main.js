@@ -20,6 +20,7 @@ const lc = mk(1, 1), lx = lc.getContext('2d');
 const gc = mk(1, 1), gx = gc.getContext('2d');
 let vignette = null;
 let heroSheet = null;
+let heroScaled = null, heroScaledK = 0;
 
 const G = {
   mode: 'loading', t: 0, map: null,
@@ -678,6 +679,15 @@ function doAction() {
 // keyboard
 const KEYMAP = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
 const OK_KEYS = ['Space', 'Enter', 'NumpadEnter', 'KeyZ'];
+// controls guide: a side panel on wide PC screens, a pop-up (via ?) everywhere else
+const helpEl = $('#help');
+const helpWide = () => IS_PC && innerWidth >= 1100;
+function toggleHelp(force) {
+  const b = document.body.classList;
+  if (helpWide()) { b.remove('helpOpen'); b.toggle('helpHidden', force === undefined ? undefined : !force); }
+  else b.toggle('helpOpen', force);
+}
+helpEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!helpWide()) toggleHelp(false); });
 const songToast = () => { if (audio.playing) toast(`♪ NOW PLAYING\n${audio.title}`, 1800); };
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -693,6 +703,7 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyN') { audio.prev(); songToast(); return; }
     if (c === 'KeyP') { audio.toggle(); songToast(); return; }
     if (c === 'KeyL') { fileInput.click(); return; }
+    if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
   }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
@@ -730,6 +741,7 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
+  if (a === 'help') { toggleHelp(); return; }
   audio.init();
   if (a === 'play') audio.toggle();
   if (a === 'next') audio.next();
@@ -935,13 +947,13 @@ function updateCars(dt) {
   for (const c of G.cars) c.x += c.dir * c.v * dt;
   G.cars = G.cars.filter((c) => c.x > -c.len * 2 && c.x < m.w + c.len);
 }
-const CAR_COLORS = [['#ece6da', '#a8a298'], ['#c8283c', '#741222'], ['#26386a', '#121a36'], ['#b8bcc8', '#6a6e7a'], ['#e8b838', '#946a10'], ['#2a2a32', '#101014']];
 function spawnCar() {
-  const m = G.map;
+  const m = G.map, cs = m.carSprite;
+  if (!cs || !cs.sprites) return;
   const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
-  const cu = 2 * m.hs, len = 48 * cu;
-  const [b, s] = CAR_COLORS[(Math.random() * CAR_COLORS.length) | 0];
-  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: makeCar(b, s, lane.dir > 0), len, cu };
+  const len = cs.w;
+  const v = cs.sprites[(Math.random() * cs.sprites.length) | 0];
+  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: lane.dir > 0 ? v.right : v.left, len, cs };
   G.cars.push(c);
   const dy = Math.abs(G.hero.y - lane.y);
   const range = 260 * m.hs;
@@ -984,21 +996,22 @@ function updateFx(dt) {
       if (d.y >= d.land) {
         if (G.ripples.length < 70 && (d.near || Math.random() < 0.5)) {
           const wx = (d.x + camL) / Z, wy = (d.land + camT) / Z;
-          for (const z of m.puddles) if (inRect(z, wx, wy)) { G.ripples.push({ x: wx, y: wy, t: 0, life: rnd(0.45, 0.8), r: rnd(2, 4.5) }); break; }
+          for (const z of m.puddleSpots) if (inSpot(z, wx, wy)) { G.ripples.push({ x: wx, y: wy, t: 0, life: rnd(0.45, 0.8), r: rnd(4, 8) }); break; }
         }
         Object.assign(d, newDrop(false));
       }
     }
-    // sea sparkles
+    spawnPuddleRipples(dt);
+    // sea glints
     const sea = m.sea;
     const vx0 = camL / Z, vy0 = camT / Z, vx1 = (camL + W) / Z, vy1 = (camT + H) / Z;
     const ix0 = Math.max(sea.x, vx0), iy0 = Math.max(sea.y, vy0), ix1 = Math.min(sea.x + sea.w, vx1), iy1 = Math.min(sea.y + sea.h, vy1);
     if (ix1 > ix0 && iy1 > iy0) {
-      const rate = 26 * ((ix1 - ix0) * (iy1 - iy0)) / (500 * 250);
+      const rate = 40 * ((ix1 - ix0) * (iy1 - iy0)) / (500 * 250);
       let n = rate * dt;
       while (n > 0) {
         if (Math.random() < n) {
-          G.sparkles.push({ x: rnd(ix0, ix1), y: rnd(iy0, iy1), t: 0, life: rnd(0.25, 0.9), w: (Math.random() * 3 + 1) | 0, c: ['#fff6d0', '#bfe8ff', '#ffe08a'][(Math.random() * 3) | 0] });
+          G.sparkles.push({ x: rnd(ix0, ix1), y: rnd(iy0, iy1), t: 0, life: rnd(0.2, 0.8), w: rnd(3, 11), h: Math.random() < 0.7 ? 1 : 2, c: ['#fff6d0', '#bfe8ff', '#ffe08a', '#dff4ff'][(Math.random() * 4) | 0] });
         }
         n -= 1;
       }
@@ -1055,6 +1068,7 @@ function update(dt) {
   updateLights(dt);
   updateCars(dt);
   updateFx(dt);
+  updateOverlays(dt);
   G.reel += dt * (audio.playing ? 7 : 0);
 }
 
@@ -1095,28 +1109,73 @@ function drawMoon() {
 }
 
 function drawCar(c) {
-  const w = 48 * 2 * K, hgt = 18 * 2 * K;
-  ctx.drawImage(c.spr, wsx(c.x), wsy(c.y) - hgt, w, hgt);
+  const cs = c.cs, x = Math.round(c.x), y = Math.round(c.y);
+  ctx.imageSmoothingEnabled = Z < 1;
+  // faint mirror image on the wet asphalt
+  ctx.globalAlpha = 0.17;
+  ctx.setTransform(Z, 0, 0, -0.42 * Z, x * Z - camL, (y + 0.42 * cs.foot) * Z - camT);
+  ctx.drawImage(c.spr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
+  ctx.drawImage(c.spr, x, y - cs.foot);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
 }
+const carBox = (c) => [c.x, c.y - c.cs.foot, c.x + c.len, c.y + 4];
+
+function heroFrames() {
+  if (heroScaledK !== K) { heroScaled = scaleSheet(heroSheet, K / HERO.SP); heroScaledK = K; }
+  return heroScaled;
+}
+const heroBoxW = () => { const hs = G.map.hs, h = G.hero; return [h.x - HERO.FX * hs, h.y - (HERO.FY + 2) * hs, h.x + HERO.FX * hs, h.y + 2 * hs]; };
 
 function drawHero() {
   const h = G.hero;
   const fx = wsx(h.x), fy = wsy(h.y);
-  ctx.fillStyle = 'rgba(8,6,22,.4)';
-  if (!h.sit) {
-    ctx.fillRect(fx - 6 * K, fy - K, 12 * K, K);
-    ctx.fillRect(fx - 7 * K, fy, 14 * K, K);
-    ctx.fillRect(fx - 5 * K, fy + K, 10 * K, K);
-  }
+  const sheet = heroFrames();
   const col = h.moving ? h.frame : 0;
-  const bob = h.moving && (h.frame === 0 || h.frame === 2) ? -K : 0;
-  const sx = col * HERO.W, sy = h.face * HERO.H;
+  const up = h.moving && (h.frame === 0 || h.frame === 2);   // 1px walk bounce
+  const bob = up ? -K : 0;
+  // soft contact shadow, a touch smaller while she is up in the air
+  ctx.imageSmoothingEnabled = true;
+  const sw = (up ? 15 : 17) * K, sh = (up ? 4.2 : 5) * K;
+  ctx.globalAlpha = h.sit ? 0.5 : up ? 0.8 : 1;
+  ctx.drawImage(SHADOW, fx - sw / 2, fy - sh / 2 - (h.sit ? 2 * K : 0), sw, sh);
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = false;
+  const FW = HERO.W * K, FH = HERO.H * K;
+  const sx = col * FW, sy = h.face * FH;
   if (h.sit) {
-    const cut = 40;
-    ctx.drawImage(heroSheet, sx, sy, HERO.W, cut, fx - HERO.FX * K, fy - (cut + 2) * K, HERO.W * K, cut * K);
+    const cut = 40 * K;
+    ctx.drawImage(sheet, sx, sy, FW, cut, fx - HERO.FX * K, fy - cut - 2 * K, FW, cut);
   } else {
-    ctx.drawImage(heroSheet, sx, sy, HERO.W, HERO.H, fx - HERO.FX * K, fy - HERO.FY * K + bob, HERO.W * K, HERO.H * K);
+    ctx.drawImage(sheet, sx, sy, FW, FH, fx - HERO.FX * K, fy - HERO.FY * K + bob, FW, FH);
   }
+}
+
+/** Draw one cut-out foreground piece exactly over the map. */
+function drawFg(pc) {
+  ctx.imageSmoothingEnabled = Z < 1;
+  ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
+  ctx.drawImage(pc.cv, pc.x, pc.y);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+}
+const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.w > b[0] && pc.y < b[3] && pc.y + pc.h > b[1];
+
+/** Hero, cars and every foreground piece standing in front of them, back to front. */
+function drawActors() {
+  const m = G.map;
+  const actors = [{ y: G.hero.y, box: heroBoxW(), draw: drawHero }];
+  for (const c of G.cars) actors.push({ y: c.y, box: carBox(c), draw: () => drawCar(c) });
+  const items = actors.slice();
+  for (const pc of m.fgPieces || []) {
+    for (const a of actors) {
+      if (pc.base > a.y && overlaps(pc, a.box)) { items.push({ y: pc.base + 0.01, draw: () => drawFg(pc) }); break; }
+    }
+  }
+  items.sort((a, b) => a.y - b.y);
+  for (const it of items) it.draw();
 }
 
 function renderLights() {
@@ -1153,9 +1212,10 @@ function renderLights() {
   }
   // headlights
   for (const c of G.cars) {
-    const hx = (c.dir > 0 ? c.x + c.len : c.x) * s - bx;
-    const hy = (c.y - 9 * c.cu) * s - by;
-    const tx = (c.dir > 0 ? c.x : c.x + c.len) * s - bx;
+    const cs = c.cs;
+    const hx = (c.dir > 0 ? c.x + c.len - cs.headX : c.x + cs.headX) * s - bx;
+    const hy = (c.y - cs.headY) * s - by;
+    const tx = (c.dir > 0 ? c.x + c.len - cs.tailX : c.x + cs.tailX) * s - bx;
     const Lb = c.len * 1.4 * s;
     lx.globalAlpha = 0.9;
     const ls = lightSprite('#fff0c8');
@@ -1169,7 +1229,7 @@ function renderLights() {
     gx.moveTo(hx, hy - 1); gx.lineTo(hx + c.dir * Lb, hy - Lb * 0.1);
     gx.lineTo(hx + c.dir * Lb, hy + Lb * 0.26); gx.lineTo(hx, hy + 1.5);
     gx.closePath(); gx.fill();
-    const hs = 6 * c.cu * s;
+    const hs = 16 * s;
     gx.drawImage(ls, hx - hs, hy - hs, hs * 2, hs * 2);
     gx.globalAlpha = 0.8;
     gx.drawImage(lightSprite('#ff2a2a'), tx - hs * 0.7, hy - hs * 0.7, hs * 1.4, hs * 1.4);
@@ -1188,12 +1248,12 @@ function drawPost() {
   const u = K;
   if (m.outdoor && camT < 0) drawMoon();
   ctx.globalCompositeOperation = 'lighter';
-  // sea sparkles
+  // sea glints: 1-2px horizontal flecks at the picture's own density
   for (const s of G.sparkles) {
     const k = s.t / s.life;
-    ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.9;
+    ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.85;
     ctx.fillStyle = s.c;
-    ctx.fillRect(wsx(s.x), wsy(s.y), s.w * u, u);
+    ctx.fillRect(Math.round(mx(s.x)), Math.round(my(s.y)), Math.round(s.w * Z * (0.6 + 0.4 * Math.sin(k * Math.PI))), s.h);
   }
   // blinking beacons
   for (const L of m.lights) {
@@ -1203,17 +1263,22 @@ function drawPost() {
     ctx.fillRect(wsx(L.x) - u, wsy(L.y) - u, u * 2, u * 2);
   }
   ctx.globalCompositeOperation = 'source-over';
-  // ripples
+  // puddle ripples: two thin rings per drop, squashed into the ground plane
   ctx.fillStyle = '#c4d8ff';
+  const rp = Math.max(1, Math.round(Z));
   for (const r of G.ripples) {
     const k = r.t / r.life;
-    const rad = 1 + k * r.r;
-    ctx.globalAlpha = (1 - k) * 0.45;
-    const cx = wsx(r.x), cy = wsy(r.y);
-    const n = Math.max(8, Math.round(rad * 5));
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      ctx.fillRect(cx + Math.round(Math.cos(a) * rad * 1.7) * u, cy + Math.round(Math.sin(a) * rad * 0.7) * u, u, u);
+    for (let ring = 0; ring < 2; ring++) {
+      const kk = k - ring * 0.25;
+      if (kk <= 0) continue;
+      const rad = 1 + kk * r.r;
+      ctx.globalAlpha = (1 - k) * (ring ? 0.25 : 0.5);
+      const cx = mx(r.x), cy = my(r.y);
+      const n = Math.max(10, Math.round(rad * 2.4));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * rad * Z), Math.round(cy + Math.sin(a) * rad * 0.38 * Z), rp, rp);
+      }
     }
   }
   // splashes
@@ -1222,6 +1287,7 @@ function drawPost() {
     ctx.globalAlpha = (1 - s.t / s.life) * 0.85;
     ctx.fillRect(wsx(s.x), wsy(s.y), u, u);
   }
+  if (!m.outdoor) drawHomeOverlays();
   // glass rain (home)
   if (!m.outdoor) {
     ctx.fillStyle = '#b8c8ff';
@@ -1321,10 +1387,7 @@ function render() {
     ctx.drawImage(m.image, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
-  const hy = G.hero.y;
-  for (const c of G.cars) if (c.y <= hy) drawCar(c);
-  drawHero();
-  for (const c of G.cars) if (c.y > hy) drawCar(c);
+  drawActors();
   renderLights();
   drawPost();
   if (DEBUG) drawDebug();
@@ -1422,15 +1485,12 @@ $('#title').addEventListener('click', startGame);
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
-  const [town, home, hero] = await Promise.all([loadImg(MAPS.town.img), loadImg(MAPS.home.img), loadImg('assets/hero_4x4.png')]);
+  const [town, home, hero] = await Promise.all([loadImg(MAPS.town.img), loadImg(MAPS.home.img), loadImg('assets/hero_sheet.png')]);
   MAPS.town.image = town; MAPS.town.w = town.width; MAPS.town.h = town.height;
   MAPS.home.image = home; MAPS.home.w = home.width; MAPS.home.h = home.height;
-  try {
-    heroSheet = processHero(hero);
-  } catch (err) {
-    // file:// pages cannot read canvas pixels -> use the pre-processed sheet
-    heroSheet = await loadImg(HERO_SHEET_DATA);
-  }
+  heroSheet = hero;
+  for (const m of [MAPS.town, MAPS.home]) buildForeground(m);
+  buildCarSprites(MAPS.town);
   resize();
   const startMap = new URLSearchParams(location.search).get('map') === 'town' ? 'town' : 'home';
   setMap(startMap);
