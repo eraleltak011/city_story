@@ -64,6 +64,7 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 #hud .btns button[data-a="load"] { flex: 1.3; color: var(--yellow); }
 #hud .btns button.help { flex: .55; color: var(--cyan); }
 #hud .btns button.sky { flex: .55; color: #8fd8ff; }
+#hud .btns button.bagbtn { flex: .95; color: #ff9fd0; }
 body[data-sky="clear"] #hud .btns button.sky { color: var(--yellow); }
 body[data-sky="day"] #hud .btns button.sky { color: #ffae5a; }
 body.helpOpen #hud .btns button.help { box-shadow: inset 0 -1px 0 #120a2a, inset 0 0 0 1px var(--cyan); }
@@ -121,6 +122,14 @@ body.helpOpen #hud .btns button.help { box-shadow: inset 0 -1px 0 #120a2a, inset
 }
 #dialog .choices button.sel { color: var(--yellow); background: rgba(255,79,176,.18); box-shadow: inset 0 0 0 1px var(--pink); }
 #dialog .choices button.sel::before { content: '▶'; position: absolute; left: 8px; color: var(--pink); animation: nudge .5s steps(2) infinite; }
+/* portrait: painted faces from the asset pack, the speaker's sprite head, or an item */
+#dialog .face {
+  display: none; position: absolute; left: 12px; top: 14px; width: 64px; height: 64px; background: #1a1030;
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #e9e2ff, 0 0 0 5px var(--ink);
+}
+#dialog.hasface .face { display: block; }
+#dialog.hasface { padding-left: 92px; min-height: 104px; }
+#dialog.hasface .choices { margin-left: -76px; }
 @keyframes bob { 50% { transform: translateY(3px); } }
 @keyframes nudge { 50% { transform: translateX(3px); } }
 
@@ -220,3 +229,25 @@ body.dbg #dbgPanel { display: block; }
 #dbgPanel .btns button[data-d="copy"] { color: var(--yellow); }
 #dbgPanel .hint { margin-top: 5px; color: var(--cyan); min-height: 1.5em; }
 #dbgPanel textarea { width: 100%; height: 110px; margin-top: 5px; font: 10px monospace; background: #000; color: #9f9; border: 0; }
+
+/* ---------- Bag (items) ---------- */
+#bag {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7;
+  width: min(312px, calc(100% - 36px)); padding: 14px 16px 12px; color: var(--paper);
+  background: rgba(12, 8, 30, .95);
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #e9e2ff, 0 0 0 6px var(--ink), 0 0 18px 4px rgba(255, 79, 176, .28);
+}
+#bag[hidden] { display: none; }
+#bag.neon { background: none; box-shadow: none; padding: 4px 6px 2px; border: 20px solid transparent; border-image: var(--neon) 20 fill / 20px; }
+#bag h2 { margin: 0 0 10px; font-size: 15px; font-weight: normal; letter-spacing: .2em; color: var(--cyan); text-shadow: 0 0 8px var(--cyan); }
+#bag h2 small { font-size: 11px; letter-spacing: .05em; color: var(--yellow); text-shadow: none; margin-left: 8px; }
+#bag .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#bag .grid button {
+  aspect-ratio: 1; padding: 3px; border: 0; background: #2a2140;
+  box-shadow: inset 0 0 0 2px #7a4a26, inset 0 0 0 3px #3a200e;
+}
+#bag .grid button.have { background: #f4ead8; }
+#bag .grid button.sel { box-shadow: inset 0 0 0 2px #7a4a26, inset 0 0 0 3px #3a200e, 0 0 0 2px var(--yellow); }
+#bag .grid canvas { display: block; width: 100%; height: 100%; }
+#bag .info { min-height: 3em; margin: 10px 0 8px; font-size: 12px; line-height: 1.5; }
+#bag .close { width: 100%; height: 28px; font-size: 13px; color: var(--paper); background: #2a1c52; border: 0; box-shadow: inset 0 -3px 0 #120a2a, inset 0 0 0 1px #6a58b0; }

@@ -317,8 +317,8 @@ const cafe = interior({
     [110, 675, 350, 985], [358, 870, 476, 985],                  // record shelf / crate
     [118, 990, 478, 1712],                                       // sofa booths
     [1280, 880, 1548, 975],                                      // plants
-    [1210, 960, 1548, 1135], [1035, 1120, 1362, 1310], [1035, 1330, 1362, 1640], // table sets (whole footprint)
-    [1422, 1230, 1548, 1320], [1440, 1400, 1548, 1475],          // menu board / phone
+    [1210, 960, 1548, 1135], [1035, 1120, 1362, 1260], [1035, 1360, 1362, 1640], // table sets (gap between the right two)
+    [1422, 1230, 1548, 1300], [1440, 1400, 1548, 1475],          // menu board / phone
     [1330, 1640, 1410, 1712], [1430, 1600, 1525, 1712],          // plants
   ].map(R),
   lights: [
@@ -340,9 +340,9 @@ const cafe = interior({
   interact: [
     { id: 'master', icon: '!', hit: [445, 555, 1190, 790], zone: [560, 858, 1100, 940], spot: [800, 900], face: 1 },
     { id: 'cafeTT', icon: '♪', hit: [112, 815, 350, 985], zone: [478, 862, 575, 990], spot: [528, 930], face: 2 },
-    { id: 'piano', icon: '♪', hit: [1278, 440, 1540, 720], zone: [1278, 722, 1540, 800], spot: [1400, 762], face: 1 },
+    { id: 'piano', icon: '♪', hit: [1278, 440, 1540, 720], zone: [1150, 860, 1280, 958], spot: [1228, 905], face: 1 },
     { id: 'phone', icon: '♪', hit: [1440, 1340, 1548, 1475], zone: [1365, 1380, 1440, 1480], spot: [1402, 1432], face: 3 },
-    { id: 'menuBoard', icon: '!', hit: [1420, 1135, 1548, 1320], zone: [1365, 1200, 1420, 1330], spot: [1392, 1270], face: 3 },
+    { id: 'menuBoard', icon: '!', hit: [1420, 1135, 1548, 1320], zone: [1365, 1300, 1548, 1392], spot: [1450, 1345], face: 1 },
     { id: 'sofa', icon: '!', hit: [118, 990, 478, 1712], zone: [478, 1080, 570, 1660], spot: [522, 1350], face: 2 },
     exitDoor,
   ],
@@ -362,12 +362,12 @@ const studio = interior({
     ...FACADE,
     [110, 700, 232, 1025],                                       // angled record rack
     [320, 760, 440, 785],                                        // equipment rack
-    [490, 760, 1170, 1032],                                      // DJ console
+    [490, 760, 1170, 1015],                                      // DJ console
     [1180, 760, 1290, 790], [1315, 760, 1452, 808], [1468, 760, 1540, 805], // plant, vending, water
-    [110, 1035, 555, 1615], [112, 1540, 188, 1672],              // recording booth, speaker
+    [110, 1075, 555, 1615], [112, 1540, 188, 1672],              // recording booth, speaker (gap above: way to the shelf)
     [1150, 1240, 1212, 1288], [1215, 1200, 1548, 1290],          // bin, shelf + plant
-    [1395, 1290, 1548, 1530],                                    // sofa
-    [1180, 1330, 1335, 1570],                                    // coffee table
+    [1405, 1290, 1548, 1530],                                    // sofa
+    [1180, 1330, 1325, 1570],                                    // coffee table
     [1178, 1640, 1290, 1712], [1335, 1660, 1410, 1712],          // armchair, side table
     [1085, 1665, 1165, 1712], [1430, 1620, 1525, 1712],          // plants
   ].map(R),
@@ -392,7 +392,7 @@ const studio = interior({
     { id: 'water', icon: '!', hit: [1468, 560, 1540, 805], zone: [1458, 805, 1548, 880], spot: [1503, 845], face: 1 },
     { id: 'stShelf', icon: '!', hit: [110, 470, 308, 1025], zone: [232, 790, 320, 880], spot: [280, 830], face: 1 },
     { id: 'stDesk', icon: '♪', hit: [1180, 1315, 1335, 1570], zone: [1095, 1350, 1180, 1560], spot: [1138, 1455], face: 3 },
-    { id: 'stSofa', icon: '!', hit: [1395, 1245, 1548, 1530], zone: [1336, 1300, 1395, 1525], spot: [1366, 1420], face: 3 },
+    { id: 'stSofa', icon: '!', hit: [1395, 1245, 1548, 1530], zone: [1326, 1300, 1405, 1525], spot: [1366, 1420], face: 3 },
     { id: 'booth3', icon: '!', hit: [110, 1035, 555, 1615], zone: [555, 1100, 640, 1600], spot: [598, 1350], face: 2 },
     exitDoor,
   ],
@@ -400,7 +400,42 @@ const studio = interior({
   noteSpots: [P(760, 640), P(560, 760), P(1110, 760)],
 });
 
+// ---------------------------------------------------------------- cast (js/cast.js)
+// Feet positions in display units. sky = when they are around:
+// r = rainy night, c = clear night, d = daytime (default: always).
+town.npcs = [
+  { id: 'mike', spr: 'cat_sit', x: 462, y: 2017, name: 'ミケ' },
+  { id: 'tora', spr: 'cat_walk', x: 600, y: 1412, wander: [250, 1150], name: '茶トラ', sky: 'cd' },
+  { id: 'mayu', spr: 'tf_girl', x: 590, y: 1335, name: 'マユ', sky: 'cd' },
+  { id: 'salaryman', spr: 'tf_walkman', x: 590, y: 515, name: '会社員', sky: 'cd' },
+  { id: 'skater', spr: 'tf_skater', x: 275, y: 1350, name: 'スケボー少年', sky: 'd' },
+  { id: 'biker', spr: 'tf_biker', x: 1012, y: 815, name: '革ジャンの人', sky: 'rc' },
+  { id: 'grandpa', spr: 'tf_grandpa', x: 1110, y: 520, name: 'おじいさん', sky: 'cd' },
+];
+records.npcs = [
+  { id: 'ken', spr: 'st_records', x: 1350, y: 960, name: 'ケン' },
+  { id: 'baito', spr: 'st_clerk', x: 1330, y: 1450, name: 'バイトくん' },
+  { id: 'salaryman', spr: 'tf_walkman', x: 570, y: 1380, name: '会社員', sky: 'r' },
+];
+diner.npcs = [
+  { id: 'waitress', spr: 'st_waitress', x: 860, y: 950, name: 'ウェイトレス' },
+  { id: 'chef', spr: 'st_chef', x: 570, y: 740, name: 'コック' },
+  { id: 'grandpa', spr: 'tf_grandpa', x: 1060, y: 1640, name: 'おじいさん', sky: 'r' },
+];
+cafe.npcs = [
+  // behind the bar: only the part above the counter top (clip) is drawn
+  { id: 'master', spr: 'st_master', x: 790, y: 650, clip: 690, talk: false, name: 'マスター' },
+  { id: 'moka', spr: 'cat_sleep', x: 630, y: 1650, name: 'モカ' },
+  { id: 'mayu', spr: 'tf_girl', x: 900, y: 1150, name: 'マユ', sky: 'r' },
+];
+studio.npcs = [
+  { id: 'dj', spr: 'st_dj', x: 1220, y: 1060, name: 'DJ' },
+  { id: 'director', spr: 'st_director', x: 760, y: 1250, name: 'ディレクター' },
+  { id: 'ad', spr: 'st_ad', x: 960, y: 1430, name: 'AD' },
+];
+
 for (const m of [town, home, records, diner, cafe, studio]) {
+  m.npcs = (m.npcs || []).map((n) => ({ ...n, x: n.x * S, y: n.y * S, wander: n.wander && n.wander.map((v) => v * S), clip: n.clip && n.clip * S }));
   for (const t of m.triggers) if (!t.spawn) { t.spawn = ENTRY; t.face = 1; }   // into a shop
   m.walk = m.walk.map((a) => (Array.isArray(a) ? R(a) : a));
   m.interact = m.interact.map((o) => ({ ...o }));

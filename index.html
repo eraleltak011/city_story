@@ -28,6 +28,7 @@
     <dt>P</dt><dd>再生・停止</dd>
     <dt>L</dt><dd>手持ちの音源を読み込む</dd>
     <dt>T</dt><dd>天気・時間を切り替え（雨の夜 → 晴れた夜 → 昼）</dd>
+    <dt>I</dt><dd>もちもの（集めたアイテム）</dd>
     <dt>H / ?</dt><dd>このガイドを開閉</dd>
     <dt>C</dt><dd>当たり判定デバッグ</dd>
   </dl>
@@ -38,6 +39,7 @@
     <dt>カセット</dt><dd>タップで次の曲</dd>
     <dt>LOAD</dt><dd>手持ちの音源を読み込む</dd>
     <dt>雨 / 夜 / 昼</dt><dd>天気・時間を切り替え</dd>
+    <dt>ITEM</dt><dd>もちもの（集めたアイテム）</dd>
     <dt>? 長押し</dt><dd>当たり判定デバッグ</dd>
   </dl>
   <p class="close sp">タップで閉じる</p>
@@ -62,6 +64,7 @@
       <button data-a="next" aria-label="次の曲">▶▶</button>
       <button data-a="load" aria-label="音源を読み込む">LOAD</button>
       <button data-a="sky" aria-label="天気・時間" class="sky">雨</button>
+      <button data-a="bag" aria-label="もちもの" class="bagbtn">ITEM</button>
       <button data-a="help" aria-label="操作ガイド" class="help">?</button>
     </div>
   </div>
@@ -75,6 +78,7 @@
   <!-- RPG dialog -->
   <div id="dialog" class="ui" hidden>
     <div class="name"></div>
+    <canvas class="face" width="64" height="64"></canvas>
     <div class="text"></div>
     <div class="choices"></div>
     <div class="cursor">▼</div>
@@ -99,7 +103,9 @@
 <script src="js/data.js" defer></script>
 <script src="js/sprites.js" defer></script>
 <script src="js/fg_atlas.js" defer></script>
+<script src="js/sprite_atlas.js" defer></script>
 <script src="js/layers.js" defer></script>
+<script src="js/cast.js" defer></script>
 <script src="js/audio.js" defer></script>
 <script src="js/main.js" defer></script>
 <script src="js/debug.js" defer></script>

@@ -41,6 +41,7 @@ const G = {
   rain: [], ripples: [], sparkles: [], splashes: [], notes: [], glass: [],
   noteT: 0,
   sky: 'rain',
+  pose: null, idleT: 0, dust: [], twinkles: [],
 };
 try { const v = localStorage.getItem('cityfm.sky'); if (['rain', 'clear', 'day'].includes(v)) G.sky = v; } catch (e) { /* private mode */ }
 
@@ -250,16 +251,17 @@ function findPath(m, sx, sy, tx, ty) {
 function setMap(id) {
   G.map = MAPS[id];
   applyScale();
-  if (!G.map.grid) buildGrid(G.map);
+  refreshCast(G.map);
   G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
+  G.pose = null; G.dust = []; G.twinkles = [];
   if (G.map.windowGlass) initGlass();
   if (G.sky === 'day') ensureDay(G.map);
 }
 
 // ================================================================ dialog
 const Dlg = {
-  el: $('#dialog'), nameEl: $('#dialog .name'), textEl: $('#dialog .text'), chEl: $('#dialog .choices'),
-  open(pages, choices, name) {
+  el: $('#dialog'), nameEl: $('#dialog .name'), textEl: $('#dialog .text'), chEl: $('#dialog .choices'), faceEl: $('#dialog .face'),
+  open(pages, choices, name, opts) {
     return new Promise((res) => {
       if (G.mode !== 'dialog') this.prev = G.mode;
       G.mode = 'dialog';
@@ -268,6 +270,7 @@ const Dlg = {
       this.choices = choices || null;
       this.res = res;
       this.name = name || '';
+      this.opts = opts || null;
       this.el.hidden = false;
       document.body.classList.add('talking');
       this.nextPage();
@@ -276,6 +279,10 @@ const Dlg = {
   nextPage() {
     if (!this.pages.length) { this.close(-1); return; }
     this.full = this.pages.shift();
+    // optional hero mood tag: "[wow]そうなの！"
+    const mt = /^\[(happy|wow|calm|think)\]/.exec(this.full);
+    if (mt) this.full = this.full.slice(mt[0].length);
+    this.el.classList.toggle('hasface', paintFace(this.faceEl, this.name, this.full, this.opts, mt && mt[1]));
     this.i = 0; this.acc = 0; this.cnt = 0; this.typing = true; this.shown = false;
     this.textEl.textContent = '';
     this.nameEl.textContent = this.name;
@@ -343,7 +350,7 @@ const Dlg = {
 };
 $('#dialog').addEventListener('pointerdown', (e) => { e.stopPropagation(); });
 $('#dialog').addEventListener('click', () => Dlg.advance(false));
-const say = (pages, choices, name) => Dlg.open(pages, choices, name);
+const say = (pages, choices, name, opts) => Dlg.open(pages, choices, name, opts);
 
 let toastTimer = 0;
 function toast(text, ms = 2600) {
@@ -444,7 +451,10 @@ const ACTIONS = {
   },
   async door() {
     const c = await say([bySky('玄関のドア。外は小雨みたいだ。', '玄関のドア。今夜は星が見えそうだ。', '玄関のドア。外はいい天気みたいだ。')], ['外に出る', 'やめる']);
-    if (c === 0) goTo('town', MAPS.home.triggers[0].spawn, 0);
+    if (c === 0) {
+      if (!hasItem('keys')) { await say(['……あ、カギ。忘れるところだった。']); await getItem('keys'); }
+      goTo('town', MAPS.home.triggers[0].spawn, 0);
+    }
   },
   // ---- town
   async records() { await enterShop('records', [bySky('RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 営業中。'), 'ガラス越しに、レコードを掘る人影が見える。']); },
@@ -474,6 +484,8 @@ const ACTIONS = {
     const c = await say([bySky('海沿いのベンチ。濡れていない側を見つけた。', '海沿いのベンチ。夜風が気持ちいい。', '海沿いのベンチ。日なたがぽかぽかしている。')], ['すわって海をながめる', 'やめる']);
     if (c === 0) enterChill(it);
   },
+  // ---- townsfolk, staff, cats (js/cast.js)
+  async npc(it) { await talkNpc(it); },
   // ---- shops (shared)
   async exit() {
     const c = await say([bySky('入口のドア。外はまだ雨が降っている。', '入口のドア。外はしずかな夜だ。', '入口のドア。外はまだ明るい。')], ['外に出る', 'もう少しいる']);
@@ -485,9 +497,16 @@ const ACTIONS = {
       ['「いらっしゃい。こんな雨の夜に来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
       ['「いらっしゃい。こんな夜更けに来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
       ['「いらっしゃい。昼間から掘りに来るなんて、相当な好き者だね」', '「今日のおすすめは、この辺の盤かな」'],
-    ), ['おすすめを試聴する', '常連の話を聞く', 'やめる'], '店主');
+    ), ['おすすめを試聴する', '新入荷の盤を買う', '常連の話を聞く', 'やめる'], '店主');
     if (c === 0) await chooseSong(['「針、落としてみようか？」'], '店主');
-    else if (c === 1) await say(['「この街のラジオ局のDJもね、よくここで掘っていくんだ」', '「深夜番組でかかってる曲、半分はうちの盤だよ。……たぶんね」'], null, '店主');
+    else if (c === 1) {
+      if (hasItem('vinyl')) await say(['「それが最後の1枚だったんだ。大事にしてね」'], null, '店主');
+      else {
+        await say(['「お、それに目をつけるとは。B面がいいんだよ、それ」'], null, '店主');
+        audio.gakon();
+        await getItem('vinyl');
+      }
+    } else if (c === 2) await say(['「この街のラジオ局のDJもね、よくここで掘っていくんだ」', '「深夜番組でかかってる曲、半分はうちの盤だよ。……たぶんね」'], null, '店主');
   },
   async recListen() {
     const ok = await chooseSong(['試聴コーナー。ヘッドホンとターンテーブルが並んでいる。', 'どの盤を聴いてみよう？']);
@@ -504,7 +523,10 @@ const ACTIONS = {
     ];
     G.binI = ((G.binI ?? -1) + 1) % finds.length;
     audio.click();
-    await say(finds[G.binI]);
+    await withPose({ spr: 'hp_record' }, async () => {
+      await say(finds[G.binI]);
+      if (G.binI === 0 && !hasItem('album')) await getItem('album');
+    });
   },
   async recWall() {
     await say(['壁一面に飾られたジャケット。', 'どれも夜の海や、ネオンの街を描いている。', '（この店のディスプレイ、ずっと見ていられる）']);
@@ -519,13 +541,21 @@ const ACTIONS = {
     if (ok) await say(['ガチャン、と盤が入れ替わる音。店内の空気が少し変わった。']);
   },
   async dinerCounter() {
-    const c = await say(['「いらっしゃい！ 好きな席にどうぞ」', '「ご注文は？」'], ['クリームソーダ', 'パンケーキ', 'ホットコーヒー', 'やめる'], 'ウェイトレス');
+    const c = await say(['「いらっしゃい！ 好きな席にどうぞ」', '「ご注文は？」'], ['クリームソーダ', 'ミルクシェイク', 'バーガーセット', 'ホットコーヒー', 'やめる'], 'ウェイトレス');
     const lines = [
       ['しゅわしゅわのメロンソーダに、まあるいアイス。', 'ストローでつつくと、ネオンみたいな緑色がゆれた。'],
-      ['バターがとけて、メープルシロップがつやつや光っている。', bySky('深夜1時のパンケーキは、ちょっとした背徳の味。', '深夜1時のパンケーキは、ちょっとした背徳の味。', '昼下がりのパンケーキは、ちょっとしたごほうびの味。')],
+      ['いちごのミルクシェイク。ストローが立つくらい、こってり。', bySky('深夜1時のシェイクは、ちょっとした背徳の味。', '深夜1時のシェイクは、ちょっとした背徳の味。', '昼下がりのシェイクは、ちょっとしたごほうびの味。')],
+      ['バンズはふかふか、ポテトはカリカリ。', bySky('深夜のバーガーは、どうしてこんなにおいしいんだろう。', '深夜のバーガーは、どうしてこんなにおいしいんだろう。', '昼のバーガーも、やっぱりおいしい。')],
       ['おかわり自由のコーヒー。', '「眠れない夜は、うちで過ごすのがいちばんよ」'],
     ];
-    if (c >= 0 && c < 3) { audio.select(); await say(lines[c], null, c === 2 ? 'ウェイトレス' : ''); }
+    const item = ['creamsoda', 'shake', 'burger', null][c];
+    if (c >= 0 && c < 4) {
+      audio.select();
+      await withPose(c === 2 ? null : { spr: 'hp_drink' }, async () => {
+        await say(lines[c], null, c === 3 ? 'ウェイトレス' : '');
+        if (item) await getItem(item);
+      });
+    }
   },
   async pie() {
     await say(['ショーケースのパイ。', 'アップル、チェリー、パンプキン。「本日最後の1切れ」の札がついている。']);
@@ -541,13 +571,21 @@ const ACTIONS = {
   },
   // ---- CAFE
   async master() {
-    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'クリームソーダ', 'ナポリタン', 'やめる'], 'マスター');
+    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'アイスコーヒー', 'クリームソーダ', 'ナポリタン', 'やめる'], 'マスター');
     const lines = [
       [bySky('「いつものブレンドね。雨の日はこれに限るよ」', '「いつものブレンドね。夜ふかしにはこれだよ」', '「いつものブレンドね。午後はこれに限るよ」'), 'あたたかい。体の芯まで、ゆっくりしみわたる……'],
+      ['「水出しのアイスコーヒー。ひと晩かけて落としてるんだ」', '氷がからん、と鳴った。'],
       ['「深夜のクリームソーダ、いいねえ」', 'グラスの中で、小さな泡がのぼっていく。'],
       ['「ちょっと待ってな」', 'ケチャップの甘い香り。喫茶店のナポリタンは、なぜこんなにおいしいんだろう。'],
     ];
-    if (c >= 0 && c < 3) { audio.select(); await say(lines[c], null, 'マスター'); }
+    const item = [null, 'icedcoffee', 'creamsoda', null][c];
+    if (c >= 0 && c < 4) {
+      audio.select();
+      await withPose(c < 3 ? { spr: 'hp_drink' } : null, async () => {
+        await say(lines[c], null, c === 0 || c === 3 ? 'マスター' : '');
+        if (item) await getItem(item);
+      });
+    }
   },
   async cafeTT() {
     await chooseSong(['店のターンテーブル。マスターが「好きなのかけていいよ」と目で合図した。'], '');
@@ -609,6 +647,8 @@ async function setSky(mode) {
   G.sky = mode;
   try { localStorage.setItem('cityfm.sky', mode); } catch (e) { /* private mode */ }
   if (mode === 'day') ensureDay(G.map);
+  refreshCast(G.map);
+  unstickHero();
   G.ripples = []; G.splashes = [];
   if (G.map.windowGlass) initGlass();
   audio.setRain(mode === 'rain');
@@ -619,6 +659,17 @@ async function setSky(mode) {
 }
 const cycleSky = () => setSky(SKY_MODES[(SKY_MODES.indexOf(G.sky) + 1) % SKY_MODES.length]);
 
+/** After the cast changes, make sure nobody is standing inside someone else. */
+function unstickHero() {
+  const m = G.map, h = G.hero;
+  if (!collides(m, h.x, h.y)) return;
+  for (let r = 1; r < 40; r++) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, x = h.x + Math.cos(a) * r * 3 * m.hs, y = h.y + Math.sin(a) * r * 3 * m.hs;
+      if (!collides(m, x, y)) { h.x = x; h.y = y; return; }
+    }
+  }
+}
 async function enterShop(id, lines) {
   const c = await say(lines, ['入る', 'やめる']);
   if (c === 0) goTo(id, MAPS[id].start, 1);
@@ -779,6 +830,7 @@ touch.addEventListener('pointercancel', (e) => { const rec = ptrs.get(e.pointerI
 function onTap(cx, cy) {
   if (G.mode === 'dialog') { Dlg.advance(false); return; }
   if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode === 'bag') { toggleBag(false); return; }
   if (G.mode !== 'play') return;
   const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
@@ -850,6 +902,11 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
     if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
     if (c === 'KeyT') { cycleSky(); return; }
+    if (c === 'KeyI') { toggleBag(); return; }
+  }
+  if (G.mode === 'bag') {
+    if (['Escape', 'KeyX', ...OK_KEYS].includes(c)) { toggleBag(false); e.preventDefault(); }
+    return;
   }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
@@ -888,6 +945,7 @@ $('#hud .btns').addEventListener('click', (e) => {
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
   if (a === 'sky') { cycleSky(); return; }
+  if (a === 'bag') { toggleBag(); return; }
   if (a === 'help') {
     if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
     toggleHelp(); return;
@@ -1002,6 +1060,7 @@ function animate(dt, sf) {
 function footstep() {
   const m = G.map, h = G.hero;
   audio.step(m.outdoor);
+  if (m.outdoor && G.sky !== 'rain' && G.hero.frame === 1) dustPuff(h.x + (h.face === 2 ? 3 : h.face === 3 ? -3 : 0) * m.hs, h.y + m.hs);
   if (!m.outdoor || G.sky !== 'rain') return;
   for (let i = 0; i < 5; i++) {
     G.splashes.push({ x: h.x + rnd(-4, 4) * m.hs, y: h.y + rnd(-1, 1) * m.hs, vx: rnd(-28, 28), vy: rnd(-55, -25), t: 0, life: rnd(0.22, 0.38) });
@@ -1098,7 +1157,8 @@ function updateCars(dt) {
   G.cars = G.cars.filter((c) => c.x > -c.len * 2 && c.x < m.w + c.len);
 }
 function spawnCar() {
-  const m = G.map, cs = m.carSprite;
+  const m = G.map;
+  const cs = m.carTypes ? m.carTypes[(Math.random() * m.carTypes.length) | 0] : m.carSprite;
   if (!cs || !cs.sprites) return;
   const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
   const len = cs.len;
@@ -1220,6 +1280,9 @@ function update(dt) {
   updateLights(dt);
   updateCars(dt);
   updateFx(dt);
+  updateCast(dt);
+  updateParticles(dt);
+  G.idleT = G.hero.moving ? 0 : G.idleT + dt;
   updateOverlays(dt);
   G.reel += dt * (audio.playing ? 7 : 0);
 }
@@ -1313,6 +1376,8 @@ function heroLight() {
 }
 
 function drawHero() {
+  const pose = heroPose();
+  if (pose) { drawPose(pose); return; }
   const h = G.hero;
   const fx = wsx(h.x), fy = wsy(h.y);
   const col = h.moving ? h.frame : 0;
@@ -1360,8 +1425,10 @@ const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.ww > b[0] && pc.y < b[3] &&
 /** Hero, cars and every foreground piece standing in front of them, back to front. */
 function drawActors() {
   const m = G.map;
+  drawDust();
   const actors = [{ y: G.hero.y, box: heroBoxW(), draw: drawHero }];
   for (const c of G.cars) actors.push({ y: c.y, box: carBox(c), draw: () => drawCar(c) });
+  for (const n of m.cast || []) actors.push({ y: n.cy, box: npcBox(n), draw: () => drawNpc(n) });
   const items = actors.slice();
   for (const pc of m.fgPieces || []) {
     for (const a of actors) {
@@ -1529,7 +1596,7 @@ function drawPost() {
     if (n.t < 0) continue;
     const k = n.t / n.life;
     ctx.globalAlpha = k < 0.15 ? k / 0.15 : Math.max(0, (1 - k) / 0.85);
-    ctx.drawImage(n.spr, wsx(n.x), wsy(n.y), 5 * u, 6 * u);
+    ctx.drawImage(n.spr, wsx(n.x), wsy(n.y));
   }
   ctx.globalAlpha = 1;
   // rain (screen space)
@@ -1564,15 +1631,17 @@ function drawPost() {
     const by = cy - (6 + Math.round(Math.abs(Math.sin(mk2.t * 6)) * 2)) * u;
     ctx.fillRect(cx - u, by, 3 * u, u); ctx.fillRect(cx, by + u, u, u);
   }
-  // interact bubble above head
-  if (G.near && (G.mode === 'play')) {
+  drawTwinkles();
+  drawCastEmotes();
+  // interact bubble above head (talking to someone: the bubble sits over them instead)
+  if (G.near && G.mode === 'play' && !G.near.npc) {
     const h = G.hero;
-    const bmp = G.near.icon === '♪' ? BUBBLE_NOTE : BUBBLE_EXCLAIM;
+    const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm'];
+    const bmp = DOORS.includes(G.near.id) ? 'ic_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl';
+    const [, , bw, bh] = SPR_ATLAS[bmp];
     const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;
     const hop = Math.round(Math.abs(Math.sin(t * 6)) * 2);
-    const x = wsx(h.x) - 6 * u;
-    const y = wsy(h.y) - (HERO.FY + 13 + hop - pop) * u;
-    ctx.drawImage(bmp, x, y, 12 * u, 12 * u);
+    ctx.drawImage(sprCanvas(bmp), wsx(h.x) - (bw >> 1), wsy(h.y) - HERO.FY - bh - 1 - hop + pop);
   }
   // vignette
   ctx.drawImage(vignette, 0, 0);
@@ -1719,6 +1788,7 @@ async function boot() {
   const maps = Object.values(MAPS), n = maps.length;
   const imgs = await Promise.all([
     ...maps.map((m) => loadImg(m.img)), ...maps.map((m) => loadImg(m.fgImg)), loadImg('assets/hero_px.png'),
+    loadImg('assets/sprites_v2.png'),
   ]);
   maps.forEach((m, i) => {
     m.vimg = imgs[i];
@@ -1728,6 +1798,7 @@ async function boot() {
   });
   heroSheet = imgs[2 * n];
   buildCarSprites(MAPS.town);
+  initCast(imgs[2 * n + 1]);
   resize();
   const q = new URLSearchParams(location.search).get('map');
   const startMap = MAPS[q] ? q : 'home';
@@ -1741,7 +1812,7 @@ async function boot() {
   audio.onChange();
   requestAnimationFrame(loop);
   // expose for debugging
-  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render };
+  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag };
 }
 
 addEventListener('resize', () => resize());
