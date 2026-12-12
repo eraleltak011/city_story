@@ -1,0 +1,1450 @@
+// =============================================================
+//  CITY FM 80.5: MIDNIGHT WALK — main game
+// =============================================================
+
+const $ = (s) => document.querySelector(s);
+const frame = $('#frame');
+const canvas = $('#c');
+const ctx = canvas.getContext('2d', { alpha: false });
+const audio = new AudioEngine();
+const DEBUG = new URLSearchParams(location.search).has('debug');
+// PC = a real mouse/trackpad is the primary pointer (touch laptops still get both)
+const IS_PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
+if (IS_PC) document.body.classList.add('pc');
+
+// ---------------------------------------------------------------- state
+let DPR = 1, W = 0, H = 0, K = 2, Z = 1, camL = 0, camT = 0;
+let CSSW = 0, CSSH = 0, hudPad = 0;
+let LW = 0, LH = 0;
+const lc = mk(1, 1), lx = lc.getContext('2d');
+const gc = mk(1, 1), gx = gc.getContext('2d');
+let vignette = null;
+let heroSheet = null;
+
+const G = {
+  mode: 'loading', t: 0, map: null,
+  hero: { x: 0, y: 0, face: 0, frame: 0, anim: 0, moving: false, sit: false },
+  cam: { x: 0, y: 0 },
+  path: null, pendingAct: null, marker: null, stuck: 0,
+  near: null, bubbleT: 0, armed: true,
+  joy: null, keys: {},
+  chill: null, chillT: 0,
+  tvOn: true, bass: 0, reel: 0,
+  cars: [], carT: 2.5,
+  rain: [], ripples: [], sparkles: [], splashes: [], notes: [], glass: [],
+  noteT: 0,
+};
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ================================================================ sizing
+function resize() {
+  const r = frame.getBoundingClientRect();
+  CSSW = r.width; CSSH = r.height;
+  DPR = Math.min(window.devicePixelRatio || 1, 3);
+  W = Math.round(CSSW * DPR); H = Math.round(CSSH * DPR);
+  canvas.width = W; canvas.height = H;
+  // hero art pixel = K device px; hero ≈ 1/7.5 of screen width (29 art px wide)
+  K = Math.max(1, Math.round(W / (7.5 * 29)));
+  LW = Math.ceil(W / K) + 2; LH = Math.ceil(H / K) + 2;
+  lc.width = LW; lc.height = LH; gc.width = LW; gc.height = LH;
+  const hb = $('#hud').getBoundingClientRect();
+  hudPad = Math.max(0, hb.bottom - r.top + 6) * DPR;
+  buildVignette();
+  initRain();
+  if (G.map) applyScale();
+  placeGhostPad();
+}
+
+function applyScale() {
+  const m = G.map;
+  m.hs = m.heroH / 52;      // source px per hero art px
+  Z = K / m.hs;             // device px per source px
+  if (Z < 1) {
+    if (!m.pre || m.preZ !== Z) {
+      const c = mk(Math.round(m.w * Z), Math.round(m.h * Z));
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(m.image, 0, 0, c.width, c.height);
+      m.pre = c; m.preZ = Z;
+    }
+  } else m.pre = null;
+}
+
+function buildVignette() {
+  vignette = mk(W, H);
+  const g = vignette.getContext('2d');
+  const gr = g.createRadialGradient(W / 2, H * 0.48, Math.min(W, H) * 0.35, W / 2, H * 0.48, Math.hypot(W, H) * 0.6);
+  gr.addColorStop(0, 'rgba(4,2,14,0)');
+  gr.addColorStop(1, 'rgba(4,2,14,.55)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+}
+
+// ================================================================ collision
+function heroBox(m, x, y) {
+  const w = 12 * m.hs, h = 5 * m.hs;
+  return [x - w / 2, y - h * 0.75, w, h];
+}
+function collides(m, x, y) {
+  const [bx, by, bw, bh] = heroBox(m, x, y);
+  const cs = [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]];
+  for (const [cx, cy] of cs) {
+    let ok = false;
+    for (const r of m.walk) if (inRect(r, cx, cy)) { ok = true; break; }
+    if (!ok) return true;
+  }
+  for (const r of m.blocks) {
+    if (bx < r.x + r.w && bx + bw > r.x && by < r.y + r.h && by + bh > r.y) return true;
+  }
+  return false;
+}
+
+/** Axis-separated movement with corner nudging: never snags on edges. */
+function tryMove(dx, dy) {
+  const h = G.hero, m = G.map;
+  let mx = false, my = false;
+  if (dx && !collides(m, h.x + dx, h.y)) { h.x += dx; mx = true; }
+  if (dy && !collides(m, h.x, h.y + dy)) { h.y += dy; my = true; }
+  if (dx && !mx && !my) mx = nudge('y', dx, Math.abs(dy) > 0.0001 ? Math.sign(dy) : 0);
+  if (dy && !my && !mx) my = nudge('x', dy, Math.abs(dx) > 0.0001 ? Math.sign(dx) : 0);
+  return mx || my;
+}
+function nudge(axis, d, prefer) {
+  const h = G.hero, m = G.map;
+  const max = 8 * m.hs, st = m.hs, sp = Math.abs(d);
+  const order = prefer ? [prefer, -prefer] : [1, -1];
+  for (let o = st; o <= max; o += st) {
+    for (const s of order) {
+      if (axis === 'y') {
+        if (!collides(m, h.x + d, h.y + s * o) && !collides(m, h.x, h.y + s * o)) {
+          const mv = Math.min(sp, o) * s;
+          if (!collides(m, h.x, h.y + mv)) { h.y += mv; return true; }
+        }
+      } else if (!collides(m, h.x + s * o, h.y + d) && !collides(m, h.x + s * o, h.y)) {
+        const mv = Math.min(sp, o) * s;
+        if (!collides(m, h.x + mv, h.y)) { h.x += mv; return true; }
+      }
+    }
+  }
+  return false;
+}
+
+// ================================================================ path finding (A*)
+function buildGrid(m) {
+  const cs = (m.cs = Math.max(6, m.hs * 3));
+  m.gw = Math.ceil(m.w / cs); m.gh = Math.ceil(m.h / cs);
+  m.grid = new Uint8Array(m.gw * m.gh);
+  for (let y = 0; y < m.gh; y++) {
+    for (let x = 0; x < m.gw; x++) m.grid[y * m.gw + x] = collides(m, (x + 0.5) * cs, (y + 0.5) * cs) ? 0 : 1;
+  }
+}
+function nearestFree(m, idx, R) {
+  const gx0 = idx % m.gw, gy0 = (idx / m.gw) | 0;
+  let best = -1, bd = 1e9;
+  for (let dy = -R; dy <= R; dy++) {
+    for (let dx = -R; dx <= R; dx++) {
+      const x = gx0 + dx, y = gy0 + dy;
+      if (x < 0 || y < 0 || x >= m.gw || y >= m.gh) continue;
+      const i = y * m.gw + x;
+      if (!m.grid[i]) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; }
+    }
+  }
+  return best;
+}
+function lineFree(m, x0, y0, x1, y1) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (m.hs * 2));
+  for (let i = 1; i <= n; i++) {
+    const k = i / n;
+    if (collides(m, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k)) return false;
+  }
+  return true;
+}
+function findPath(m, sx, sy, tx, ty) {
+  const cs = m.cs, gw = m.gw, gh = m.gh, N = gw * gh;
+  const cell = (x, y) => clamp(Math.floor(y / cs), 0, gh - 1) * gw + clamp(Math.floor(x / cs), 0, gw - 1);
+  let goal = cell(tx, ty);
+  let exact = !collides(m, tx, ty);
+  if (!m.grid[goal]) { goal = nearestFree(m, goal, 40); exact = false; if (goal < 0) return null; }
+  let start = cell(sx, sy);
+  if (!m.grid[start]) start = nearestFree(m, start, 4);
+  if (start < 0) return null;
+  const gs = new Float32Array(N).fill(Infinity);
+  const fs = new Float32Array(N);
+  const par = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const heap = [];
+  const push = (i) => {
+    heap.push(i);
+    let c = heap.length - 1;
+    while (c > 0) { const p = (c - 1) >> 1; if (fs[heap[p]] <= fs[heap[c]]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let c = 0;
+      for (;;) {
+        const l = c * 2 + 1, r = l + 1;
+        let s = c;
+        if (l < heap.length && fs[heap[l]] < fs[heap[s]]) s = l;
+        if (r < heap.length && fs[heap[r]] < fs[heap[s]]) s = r;
+        if (s === c) break;
+        [heap[s], heap[c]] = [heap[c], heap[s]]; c = s;
+      }
+    }
+    return top;
+  };
+  const gxg = goal % gw, gyg = (goal / gw) | 0;
+  const hfn = (i) => { const dx = Math.abs((i % gw) - gxg), dy = Math.abs(((i / gw) | 0) - gyg); return dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy); };
+  gs[start] = 0; fs[start] = hfn(start); push(start);
+  let found = false, iter = 0;
+  while (heap.length && iter++ < 60000) {
+    const cur = pop();
+    if (closed[cur]) continue;
+    if (cur === goal) { found = true; break; }
+    closed[cur] = 1;
+    const cx = cur % gw, cy = (cur / gw) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+        const ni = ny * gw + nx;
+        if (!m.grid[ni] || closed[ni]) continue;
+        if (dx && dy && (!m.grid[cy * gw + nx] || !m.grid[ny * gw + cx])) continue;
+        const ng = gs[cur] + (dx && dy ? Math.SQRT2 : 1);
+        if (ng < gs[ni]) { gs[ni] = ng; fs[ni] = ng + hfn(ni); par[ni] = cur; push(ni); }
+      }
+    }
+  }
+  if (!found) return null;
+  const pts = [];
+  for (let i = goal; i !== -1 && i !== start; i = par[i]) pts.push({ x: ((i % gw) + 0.5) * cs, y: (((i / gw) | 0) + 0.5) * cs });
+  pts.reverse();
+  if (exact) pts.push({ x: tx, y: ty });
+  if (!pts.length) pts.push({ x: tx, y: ty });
+  // string pulling
+  const out = [];
+  let cx = sx, cy = sy, i = 0;
+  while (i < pts.length) {
+    let j = i;
+    while (j + 1 < pts.length && j - i < 60 && lineFree(m, cx, cy, pts[j + 1].x, pts[j + 1].y)) j++;
+    out.push(pts[j]);
+    cx = pts[j].x; cy = pts[j].y;
+    i = j + 1;
+  }
+  return out;
+}
+
+// ================================================================ map switching
+function setMap(id) {
+  G.map = MAPS[id];
+  applyScale();
+  if (!G.map.grid) buildGrid(G.map);
+  G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
+  if (id === 'home') initGlass();
+}
+
+// ================================================================ dialog
+const Dlg = {
+  el: $('#dialog'), nameEl: $('#dialog .name'), textEl: $('#dialog .text'), chEl: $('#dialog .choices'),
+  open(pages, choices, name) {
+    return new Promise((res) => {
+      if (G.mode !== 'dialog') this.prev = G.mode;
+      G.mode = 'dialog';
+      G.path = null; G.marker = null; endJoy();
+      this.pages = Array.isArray(pages) ? [...pages] : [pages];
+      this.choices = choices || null;
+      this.res = res;
+      this.name = name || '';
+      this.el.hidden = false;
+      document.body.classList.add('talking');
+      this.nextPage();
+    });
+  },
+  nextPage() {
+    if (!this.pages.length) { this.close(-1); return; }
+    this.full = this.pages.shift();
+    this.i = 0; this.acc = 0; this.cnt = 0; this.typing = true; this.shown = false;
+    this.textEl.textContent = '';
+    this.nameEl.textContent = this.name;
+    this.chEl.innerHTML = '';
+    this.el.classList.remove('done');
+  },
+  update(dt) {
+    if (!this.typing) return;
+    this.acc += dt * 34;
+    let changed = false;
+    while (this.acc >= 1 && this.i < this.full.length) {
+      this.acc -= 1;
+      const ch = this.full[this.i++];
+      changed = true;
+      if (!' 　、。…！？「」『』・\n'.includes(ch) && this.cnt++ % 2 === 0) audio.blip();
+    }
+    if (changed) this.textEl.textContent = this.full.slice(0, this.i);
+    if (this.i >= this.full.length) this.finish();
+  },
+  finish() {
+    this.typing = false;
+    this.textEl.textContent = this.full;
+    if (!this.pages.length && this.choices) this.showChoices();
+    else this.el.classList.add('done');
+  },
+  showChoices() {
+    this.shown = true; this.sel = 0;
+    this.chEl.innerHTML = '';
+    this.choices.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.textContent = typeof c === 'string' ? c : c.label;
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.setSel(i); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.pick(i); });
+      this.chEl.appendChild(b);
+    });
+    this.setSel(0);
+  },
+  setSel(i) {
+    if (!this.shown) return;
+    const n = this.choices.length;
+    this.sel = (i + n) % n;
+    [...this.chEl.children].forEach((b, k) => b.classList.toggle('sel', k === this.sel));
+  },
+  advance(fromAction) {
+    if (this.el.hidden || !this.pages) return;
+    if (this.typing) { this.finish(); return; }
+    if (this.shown) { if (fromAction) this.pick(this.sel); return; }
+    audio.click();
+    this.nextPage();
+  },
+  pick(i) {
+    const c = this.choices[i];
+    if (i === this.choices.length - 1) audio.cancel(); else audio.select();
+    if (c && c.now) c.now();
+    this.close(i);
+  },
+  close(v) {
+    this.el.hidden = true;
+    document.body.classList.remove('talking');
+    this.shown = false;
+    G.mode = this.prev && this.prev !== 'dialog' ? this.prev : 'play';
+    const r = this.res; this.res = null;
+    r && r(v);
+  },
+};
+$('#dialog').addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+$('#dialog').addEventListener('click', () => Dlg.advance(false));
+const say = (pages, choices, name) => Dlg.open(pages, choices, name);
+
+let toastTimer = 0;
+function toast(text, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+// ================================================================ interactions
+const fileInput = $('#file');
+fileInput.addEventListener('change', async () => {
+  const f = fileInput.files && fileInput.files[0];
+  if (!f) return;
+  try {
+    await audio.loadFile(f);
+    toast(`♪ NOW PLAYING\n${audio.title}`);
+    burstNotes(10);
+  } catch (e) {
+    toast('この音源は読み込めませんでした');
+  }
+  fileInput.value = '';
+});
+
+function songMenu() {
+  const list = [];
+  for (let i = 0; i < audio.songCount; i++) list.push((audio.playing && i === audio.idx ? '♪ ' : '') + audio.titleOf(i));
+  list.push({ label: '手持ちの音源を読み込む', now: () => fileInput.click() });
+  list.push(audio.playing ? '針を上げる（停止）' : 'やめる');
+  return list;
+}
+async function chooseSong(prompt, name) {
+  const menu = songMenu();
+  const c = await say(prompt, menu, name);
+  if (c >= 0 && c < audio.songCount) {
+    audio.play(c);
+    toast(`♪ NOW PLAYING\n${audio.title}`);
+    burstNotes(8);
+    return true;
+  }
+  if (c === menu.length - 1 && audio.playing && menu[c] === '針を上げる（停止）') audio.stop();
+  return false;
+}
+
+const ACTIONS = {
+  // ---- home
+  async dj() {
+    await chooseSong(['DJデスク。ターンテーブルが2台、ミキサーのLEDが小さく光っている。', '今夜はどの盤をかけよう？']);
+  },
+  async smalltt() {
+    await say(['古いポータブルプレーヤー。', '針が少しすり減っているけど、この音がいちばん落ち着く。']);
+  },
+  async shelf() {
+    await say(['カセットテープの棚。', '手書きラベルの「MIDNIGHT MIX vol.3」……なつかしい。']);
+  },
+  async wagon() {
+    await say(['レコードワゴン。', '「CITY POP」と書かれたジャケットがぎっしり詰まっている。']);
+  },
+  async bed() {
+    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', '……でも今夜は、まだ眠れそうにない。'], ['少しだけ横になる', 'やめる']);
+    if (c === 0) {
+      G.mode = 'transition';
+      $('#fade').classList.add('on');
+      audio.duck(0.25, 0.8);
+      await wait(1400);
+      audio.duck(0.9, 1.2);
+      $('#fade').classList.remove('on');
+      await wait(500);
+      G.mode = 'play';
+      await say(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。']);
+    }
+  },
+  async tv() {
+    if (G.tvOn) {
+      const c = await say(['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、朝まで小雨が続くでしょう』'], ['テレビを消す', 'そのままにする']);
+      if (c === 0) { G.tvOn = false; audio.click(); }
+    } else {
+      const c = await say(['テレビは消えている。'], ['つける', 'やめる']);
+      if (c === 0) { G.tvOn = true; audio.click(); }
+    }
+  },
+  async synth() {
+    audio.arp([60, 64, 67, 71, 74, 79, 83, 86], 0.09);
+    burstNotes(6, G.hero.x + 20 * G.map.hs, G.hero.y - 40 * G.map.hs);
+    await say(['ヴィンテージのアナログシンセ。', '♪ ポロロン…… 鍵盤に指をすべらせると、夜の空気が少しだけ明るくなった。']);
+  },
+  async rhythm() {
+    audio.drumFill();
+    await say(['リズムマシン。', 'ドッ、タッ、ドドッ、タッ。80年代のスネアは、なぜこんなにも気持ちいいんだろう。']);
+  },
+  async plant() {
+    await say(['観葉植物のパキラ。名前は「ボサノバ」。', 'ちょっと元気がない。明日は水をあげよう。']);
+  },
+  async door() {
+    const c = await say(['玄関のドア。外は小雨みたいだ。'], ['外に出る', 'やめる']);
+    if (c === 0) goTo('town', MAPS.home.triggers[0].spawn, 0);
+  },
+  // ---- town
+  async records() {
+    await say(['RECORDS ― 本日の営業は終了しました。', 'ショーウィンドウには、海辺の夜を描いたジャケットのLPが飾られている。', '（また明日、来てみよう）']);
+  },
+  async cafe() {
+    const c = await say(['CAFE ― 深夜2時まで営業中。', 'コーヒーの香りと、窓ガラスをつたう雨粒。'], ['コーヒーを頼む', 'やめる']);
+    if (c === 0) {
+      audio.select();
+      await say(['「いつものブレンドね。雨の日はこれに限るよ」', 'あたたかい。体の芯まで、ゆっくりしみわたる……'], null, 'マスター');
+    }
+  },
+  async board() {
+    await say(['黒板メニュー。', '「本日のおすすめ：ナポリタン ／ クリームソーダ ／ 夜ふかしプリン」']);
+  },
+  async vending() {
+    const c = await say(['自販機がぼんやり光っている。'], ['あったか〜い缶コーヒー', 'メロンソーダ', 'やめる']);
+    if (c === 0 || c === 1) {
+      audio.gakon();
+      await wait(450);
+      await say([`ガコン！\n${c === 0 ? 'あったか〜い缶コーヒー' : 'メロンソーダ'}を手に入れた。`, c === 0 ? '両手で包むと、指先がじんわりあたたかい。' : 'しゅわしゅわ。夜のネオンみたいな色だ。']);
+    }
+  },
+  async phone() {
+    audio.ring();
+    const c = await say(['赤い公衆電話。', '「CITY FM 80.5 リクエストダイヤル」のステッカーが貼ってある。'], ['リクエストする', 'やめる']);
+    if (c === 0) {
+      const ok = await chooseSong(['……プルルル、ガチャ。', '「はい、CITY FM 80.5！ 今夜のリクエストは？」'], 'DJ');
+      if (ok) await say([`「リクエストありがとう！ それでは聴いてください、${audio.title}！」`], null, 'DJ');
+    }
+  },
+  async fm() {
+    await say(['CITY FM 80.5 ― ON AIR', 'ガラス越しに、深夜番組のDJブースが見える。', '（この街の夜は、この電波でできている）']);
+  },
+  async bench(it) {
+    const c = await say(['海沿いのベンチ。濡れていない側を見つけた。'], ['すわって海をながめる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async apt() {
+    const c = await say(['アパートの玄関。'], ['部屋にもどる', 'やめる']);
+    if (c === 0) goTo('home', MAPS.town.triggers[0].spawn, 1);
+  },
+};
+
+async function interact(it) {
+  if (G.mode !== 'play') return;
+  G.path = null; G.marker = null; G.pendingAct = null;
+  G.hero.face = it.face; G.hero.moving = false;
+  const fn = ACTIONS[it.id];
+  if (fn) await fn(it);
+}
+
+function enterChill(it) {
+  G.chill = { it, seat: it.seat };
+  G.chillT = 0;
+  G.mode = 'chill';
+  const h = G.hero;
+  h.x = it.seat.x; h.y = it.seat.y; h.face = 1; h.sit = true; h.moving = false;
+  document.body.classList.add('chill');
+  audio.setChill(true);
+  audio.arp([72, 76, 79, 83, 86, 91], 0.16);
+  endJoy();
+}
+function exitChill() {
+  if (!G.chill || G.chillT < 0.8) return;
+  const it = G.chill.it;
+  G.chill = null;
+  const h = G.hero;
+  h.sit = false; h.x = it.spot.x; h.y = it.spot.y; h.face = 0;
+  document.body.classList.remove('chill');
+  audio.setChill(false);
+  G.mode = 'play';
+}
+
+async function goTo(to, spawn, face) {
+  if (G.mode === 'transition') return;
+  G.mode = 'transition';
+  G.path = null; G.marker = null; G.pendingAct = null; endJoy();
+  audio.door();
+  audio.setOutdoor(MAPS[to].outdoor, 0.5);
+  $('#fade').classList.add('on');
+  await wait(520);
+  setMap(to);
+  const h = G.hero;
+  h.x = spawn.x; h.y = spawn.y; h.face = face; h.moving = false;
+  G.armed = false;
+  updateCamera(0, true);
+  await wait(120);
+  $('#fade').classList.remove('on');
+  await wait(380);
+  G.mode = 'play';
+  toast(to === 'town' ? 'SEASIDE AVENUE ― AM 1:24' : 'MY ROOM ／ STUDIO', 2000);
+}
+
+// ================================================================ input
+const touch = $('#touch');
+const padEl = $('#pad'), knobEl = $('#padKnob');
+{
+  const b = pixelCircle(32, 4, 'rgba(63,240,255,.35)', 'rgba(233,226,255,.95)');
+  const k = pixelCircle(14, 0, 'rgba(255,79,176,.95)', 'rgba(20,10,40,1)', 'rgba(255,190,230,1)');
+  const pb = $('#padBase'), pk = $('#padKnob');
+  pb.width = 32; pb.height = 32; pb.getContext('2d').drawImage(b, 0, 0);
+  pk.width = 14; pk.height = 14; pk.getContext('2d').drawImage(k, 0, 0);
+}
+const ptrs = new Map();
+const local = (e) => { const r = frame.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+function placeGhostPad() {
+  if (G.joy) return;
+  padEl.style.left = `${Math.max(84, CSSW * 0.2)}px`;
+  padEl.style.top = `${CSSH - 118}px`;
+  knobEl.style.transform = 'translate(0,0)';
+  padEl.classList.remove('on');
+  padEl.classList.toggle('ghost', G.mode === 'play');
+}
+function startJoy(rec) {
+  G.joy = { id: rec.id, ox: rec.x0, oy: rec.y0, vx: 0, vy: 0, mag: 0 };
+  rec.joy = true;
+  G.path = null; G.marker = null; G.pendingAct = null;
+  padEl.style.left = `${rec.x0}px`; padEl.style.top = `${rec.y0}px`;
+  padEl.classList.add('on'); padEl.classList.remove('ghost');
+  updateJoy(rec);
+}
+function updateJoy(rec) {
+  const j = G.joy;
+  const R = 46;
+  let dx = rec.x - j.ox, dy = rec.y - j.oy;
+  let d = Math.hypot(dx, dy);
+  if (d > R * 1.25) { // floating base follows the thumb
+    const k = 1 - (R * 1.25) / d;
+    j.ox += dx * k; j.oy += dy * k;
+    padEl.style.left = `${j.ox}px`; padEl.style.top = `${j.oy}px`;
+    dx = rec.x - j.ox; dy = rec.y - j.oy; d = Math.hypot(dx, dy);
+  }
+  const mag = Math.min(1, d / R);
+  if (mag < 0.18) { j.mag = 0; j.vx = 0; j.vy = 0; }
+  else {
+    const a8 = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    j.vx = Math.cos(a8); j.vy = Math.sin(a8);
+    j.mag = mag;
+  }
+  const kd = Math.min(d, R);
+  const kx = d ? (dx / d) * kd : 0, ky = d ? (dy / d) * kd : 0;
+  knobEl.style.transform = `translate(${Math.round(kx / 4) * 4}px,${Math.round(ky / 4) * 4}px)`;
+}
+function endJoy() {
+  if (!G.joy) return;
+  G.joy = null;
+  for (const r of ptrs.values()) r.joy = false;
+  placeGhostPad();
+}
+
+touch.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { touch.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const p = local(e);
+  const mouse = e.pointerType === 'mouse';
+  if (mouse && e.button !== 0) return;
+  if (window.focus) window.focus();
+  const rec = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now(), joy: false, mouse, follow: false };
+  ptrs.set(e.pointerId, rec);
+  if (mouse) { if (G.mode === 'play') G.mouse = rec; return; }
+  if (G.mode === 'play' && !G.joy && p.x < CSSW * 0.55 && p.y > CSSH * 0.52) startJoy(rec);
+});
+touch.addEventListener('pointermove', (e) => {
+  const rec = ptrs.get(e.pointerId);
+  if (!rec) return;
+  const p = local(e);
+  rec.x = p.x; rec.y = p.y;
+  if (rec.mouse) return; // mouse: press-and-hold follows the cursor (see updateHero)
+  if (rec.joy) { updateJoy(rec); return; }
+  if (G.mode === 'play' && !G.joy && Math.hypot(p.x - rec.x0, p.y - rec.y0) > 14) startJoy(rec);
+});
+const ptrEnd = (e) => {
+  const rec = ptrs.get(e.pointerId);
+  if (!rec) return;
+  ptrs.delete(e.pointerId);
+  if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  const moved = Math.hypot(rec.x - rec.x0, rec.y - rec.y0);
+  const quick = performance.now() - rec.t0 < 450;
+  if (rec.mouse) {
+    if (G.mouse === rec) G.mouse = null;
+    document.body.classList.remove('follow');
+    if (!rec.follow) onTap(rec.x, rec.y);
+    return;
+  }
+  if (rec.joy) {
+    endJoy();
+    if (moved < 10 && quick) onTap(rec.x, rec.y);
+    return;
+  }
+  if (moved < 14) onTap(rec.x, rec.y);
+};
+touch.addEventListener('pointerup', ptrEnd);
+touch.addEventListener('pointercancel', (e) => { const rec = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); if (rec && rec.joy) endJoy(); if (rec && G.mouse === rec) G.mouse = null; });
+
+function onTap(cx, cy) {
+  if (G.mode === 'dialog') { Dlg.advance(false); return; }
+  if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode !== 'play') return;
+  const wx = (cx * DPR + camL) / Z, wy = (cy * DPR + camT) / Z;
+  const m = G.map;
+  const pad = 4 * m.hs;
+  for (const it of m.interact) {
+    const r = it.hit;
+    if (wx >= r.x - pad && wx <= r.x + r.w + pad && wy >= r.y - pad && wy <= r.y + r.h + pad) {
+      if (G.near === it) { interact(it); return; }
+      walkTo(it.spot.x, it.spot.y, it);
+      return;
+    }
+  }
+  walkTo(wx, wy, null);
+}
+function walkTo(x, y, it) {
+  const p = findPath(G.map, G.hero.x, G.hero.y, x, y);
+  if (!p || !p.length) { G.marker = { x, y, t: 0, bad: true }; return; }
+  G.path = p; G.pendingAct = it; G.stuck = 0;
+  const e = p[p.length - 1];
+  G.marker = { x: e.x, y: e.y, t: 0 };
+  audio.click();
+}
+
+// action button
+const actBtn = $('#act');
+actBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  actBtn.classList.add('pressed');
+  if (navigator.vibrate) navigator.vibrate(15);
+  if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  doAction();
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) actBtn.addEventListener(ev, () => actBtn.classList.remove('pressed'));
+function doAction() {
+  if (G.mode === 'dialog') { Dlg.advance(true); return; }
+  if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode !== 'play') return;
+  if (G.near) interact(G.near);
+  else audio.click();
+}
+
+// keyboard
+const KEYMAP = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+const OK_KEYS = ['Space', 'Enter', 'NumpadEnter', 'KeyZ'];
+const songToast = () => { if (audio.playing) toast(`♪ NOW PLAYING\n${audio.title}`, 1800); };
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const c = e.code;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') { G.keys.shift = true; return; }
+  if (G.mode === 'title') {
+    if (OK_KEYS.includes(c)) { e.preventDefault(); startGame(); }
+    return;
+  }
+  // music keys work everywhere
+  if (!e.repeat) {
+    if (c === 'KeyM') { audio.next(); songToast(); return; }
+    if (c === 'KeyN') { audio.prev(); songToast(); return; }
+    if (c === 'KeyP') { audio.toggle(); songToast(); return; }
+    if (c === 'KeyL') { fileInput.click(); return; }
+  }
+  if (G.mode === 'dialog' && Dlg.shown) {
+    if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
+    if (c === 'ArrowDown' || c === 'KeyS') { Dlg.setSel(Dlg.sel + 1); audio.click(); e.preventDefault(); return; }
+    const n = /^(Digit|Numpad)([1-9])$/.exec(c);
+    if (n && +n[2] <= Dlg.choices.length) { Dlg.pick(+n[2] - 1); e.preventDefault(); return; }
+  }
+  if (KEYMAP[c]) { G.keys[KEYMAP[c]] = true; e.preventDefault(); return; }
+  if (OK_KEYS.includes(c)) {
+    if (!e.repeat) { actBtn.classList.add('pressed'); doAction(); }
+    e.preventDefault();
+    return;
+  }
+  if ((c === 'Escape' || c === 'KeyX') && !e.repeat) {
+    if (G.mode === 'dialog') { if (Dlg.shown) Dlg.pick(Dlg.choices.length - 1); else Dlg.advance(false); }
+    else if (G.mode === 'chill') exitChill();
+    else if (G.mode === 'play' && G.path) { G.path = null; G.marker = null; G.pendingAct = null; }
+    e.preventDefault();
+  }
+});
+addEventListener('keyup', (e) => {
+  if (KEYMAP[e.code]) G.keys[KEYMAP[e.code]] = false;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') G.keys.shift = false;
+  if (OK_KEYS.includes(e.code)) actBtn.classList.remove('pressed');
+});
+// keep keyboard focus on the game: buttons never steal it (Space would re-press them)
+document.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+addEventListener('blur', () => { G.keys = {}; });
+
+// HUD
+$('#hud').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#hud .btns').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (navigator.vibrate) navigator.vibrate(10);
+  const a = b.dataset.a;
+  if (a === 'load') { fileInput.click(); return; }
+  audio.init();
+  if (a === 'play') audio.toggle();
+  if (a === 'next') audio.next();
+  if (a === 'prev') audio.prev();
+  songToast();
+});
+$('#tape').addEventListener('click', () => { audio.init(); audio.next(); toast(`♪ NOW PLAYING\n${audio.title}`, 1800); });
+const songTitleEl = $('#songTitle'), playBtn = $('#playBtn');
+audio.onChange = () => {
+  songTitleEl.textContent = audio.playing ? `${audio.title}  ･･･  CITY FM 80.5  ･･･  ` : '— PAUSE —';
+  playBtn.textContent = audio.playing ? '❚❚' : '▶';
+};
+
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) document.addEventListener(ev, (e) => e.preventDefault());
+document.addEventListener('visibilitychange', () => {
+  if (!audio.ctx) return;
+  if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume();
+});
+
+// ================================================================ update
+function keyVec() {
+  const k = G.keys;
+  let x = (k.r ? 1 : 0) - (k.l ? 1 : 0), y = (k.d ? 1 : 0) - (k.u ? 1 : 0);
+  if (!x && !y) return null;
+  const d = Math.hypot(x, y);
+  return { x: x / d, y: y / d };
+}
+/** Mouse press-and-hold: walk toward the cursor. */
+function mouseFollowVec() {
+  const r = G.mouse;
+  if (!r) return null;
+  if (!r.follow) {
+    if (performance.now() - r.t0 < 220 && Math.hypot(r.x - r.x0, r.y - r.y0) < 14) return null;
+    r.follow = true;
+    G.path = null; G.marker = null; G.pendingAct = null;
+    document.body.classList.add('follow');
+  }
+  const m = G.map, h = G.hero;
+  const wx = (r.x * DPR + camL) / Z, wy = (r.y * DPR + camT) / Z;
+  const dx = wx - h.x, dy = wy - (h.y - 20 * m.hs);
+  const d = Math.hypot(dx, dy);
+  if (d < 10 * m.hs) return null;
+  return { x: dx / d, y: dy / d, s: Math.min(1, 0.45 + d / (90 * m.hs)) };
+}
+function setFace(vx, vy) {
+  const h = G.hero, ax = Math.abs(vx), ay = Math.abs(vy);
+  if (ax > ay * 1.05) h.face = vx < 0 ? 2 : 3;
+  else if (ay > ax * 1.05) h.face = vy < 0 ? 1 : 0;
+  else if (!((h.face === 2 && vx < 0) || (h.face === 3 && vx > 0) || (h.face === 1 && vy < 0) || (h.face === 0 && vy > 0))) h.face = vx < 0 ? 2 : 3;
+}
+
+function updateHero(dt) {
+  const h = G.hero, m = G.map;
+  let vx = 0, vy = 0, sf = 1;
+  if (G.mode === 'play') {
+    const kv = keyVec();
+    const mf = mouseFollowVec();
+    const run = G.keys.shift ? 1.6 : 1;
+    if (kv) { vx = kv.x; vy = kv.y; sf = run; if (G.path) { G.path = null; G.marker = null; G.pendingAct = null; } }
+    else if (mf) { vx = mf.x; vy = mf.y; sf = mf.s * run; }
+    else if (G.joy && G.joy.mag > 0) { vx = G.joy.vx; vy = G.joy.vy; sf = 0.45 + 0.55 * Math.min(1, (G.joy.mag - 0.18) / 0.5); }
+    else if (G.path) {
+      const wp = G.path[0];
+      const dx = wp.x - h.x, dy = wp.y - h.y, d = Math.hypot(dx, dy);
+      const step = 64 * m.hs * dt;
+      if (d <= step) {
+        const ox = h.x, oy = h.y;
+        tryMove(dx, dy);
+        if (Math.hypot(h.x - ox, h.y - oy) > 0.01 || d < 1) G.path.shift();
+        else G.path.shift();
+        if (!G.path.length) arrive();
+        vx = dx; vy = dy;
+        h.moving = true;
+        setFace(dx, dy);
+        animate(dt, 1);
+        return;
+      }
+      vx = dx / d; vy = dy / d;
+    }
+  }
+  if (vx || vy) {
+    const spd = 64 * m.hs * sf;
+    const ox = h.x, oy = h.y;
+    tryMove(vx * spd * dt, vy * spd * dt);
+    const prog = Math.hypot(h.x - ox, h.y - oy);
+    setFace(vx, vy);
+    if (G.path) {
+      G.stuck = prog < spd * dt * 0.2 ? G.stuck + dt : 0;
+      if (G.stuck > 0.35) { G.path = null; G.marker = null; G.pendingAct = null; }
+    }
+    h.moving = prog > 0.01;
+    animate(dt, h.moving ? sf : 0);
+  } else {
+    h.moving = false;
+    h.anim = 0; h.frame = 0;
+  }
+}
+function animate(dt, sf) {
+  const h = G.hero;
+  if (!sf) { h.frame = 0; return; }
+  h.anim += dt * 8.5 * (0.6 + 0.4 * sf);
+  const f = Math.floor(h.anim) % 4;
+  if (f !== h.frame) {
+    h.frame = f;
+    if (f === 1 || f === 3) footstep();
+  }
+}
+function footstep() {
+  const m = G.map, h = G.hero;
+  audio.step(m.outdoor);
+  if (!m.outdoor) return;
+  for (let i = 0; i < 5; i++) {
+    G.splashes.push({ x: h.x + rnd(-4, 4) * m.hs, y: h.y + rnd(-1, 1) * m.hs, vx: rnd(-28, 28), vy: rnd(-55, -25), t: 0, life: rnd(0.22, 0.38) });
+  }
+}
+function arrive() {
+  G.path = null; G.marker = null;
+  const it = G.pendingAct; G.pendingAct = null;
+  if (it && inRect(it.zone, G.hero.x, G.hero.y)) interact(it);
+}
+
+function updateNear(dt) {
+  const m = G.map, h = G.hero;
+  let best = null, bd = 1e9;
+  if (G.mode === 'play') {
+    for (const it of m.interact) {
+      if (!inRect(it.zone, h.x, h.y)) continue;
+      const d = Math.hypot(it.spot.x - h.x, it.spot.y - h.y);
+      if (d < bd) { bd = d; best = it; }
+    }
+  }
+  if (best !== G.near) {
+    G.near = best;
+    G.bubbleT = 0;
+    actBtn.classList.toggle('near', !!best);
+    actBtn.classList.toggle('music', !!best && best.icon === '♪');
+    actBtn.querySelector('.ico').textContent = best ? best.icon : '!';
+    if (best) audio.tone && audio.ctx && audio.tone('square', 1320, audio.ctx.currentTime, 0.04, 0.025);
+  }
+  G.bubbleT += dt;
+}
+
+function updateTriggers() {
+  const m = G.map, h = G.hero;
+  let hit = null;
+  for (const tr of m.triggers) if (inRect(tr.rect, h.x, h.y)) hit = tr;
+  if (!hit) { G.armed = true; return; }
+  if (G.armed && G.mode === 'play') goTo(hit.to, hit.spawn, hit.face);
+}
+
+function updateCamera(dt, snap) {
+  const m = G.map, h = G.hero;
+  const vw = W / Z, vh = H / Z;
+  let tx = h.x, ty = h.y - 22 * m.hs;
+  // let the map slide out from under the cassette HUD at the top edge
+  let minY = -hudPad / Z;
+  const maxY = m.h + (36 * DPR) / Z;
+  if (G.chill) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
+  tx = m.w <= vw ? m.w / 2 : clamp(tx, vw / 2, m.w - vw / 2);
+  ty = maxY - minY <= vh ? (minY + maxY) / 2 : clamp(ty, minY + vh / 2, maxY - vh / 2);
+  const k = snap ? 1 : 1 - Math.exp(-dt * (G.chill ? 1.4 : 6));
+  G.cam.x += (tx - G.cam.x) * k;
+  G.cam.y += (ty - G.cam.y) * k;
+}
+
+function updateLights(dt) {
+  const t = G.t;
+  for (const L of G.map.lights) {
+    let v = 1;
+    switch (L.t) {
+      case 'lamp': v = 0.97 + 0.03 * Math.sin(t * 13 + L.ph); break;
+      case 'neon':
+        if (L._d > 0) { L._d -= dt; v = L._dv; }
+        else {
+          if (Math.random() < dt * 0.3) { L._d = rnd(0.03, 0.14); L._dv = rnd(0.15, 0.6); }
+          v = 0.95 + 0.05 * Math.sin(t * 61 + L.ph);
+        }
+        v *= 0.78 + 0.55 * G.bass;
+        break;
+      case 'blink': {
+        const ph = ((t + L.ph) % L.p) / L.p;
+        v = ph < 0.5 ? Math.pow(Math.sin(ph * 2 * Math.PI), 2) : 0;
+        break;
+      }
+      case 'twinkle': v = 0.62 + 0.38 * Math.sin(t * 2.3 + L.ph) * Math.sin(t * 0.73 + L.ph * 2); break;
+      case 'tv':
+        L._n = (L._n || 0) - dt;
+        if (L._n <= 0) { L._n = rnd(0.06, 0.16); L._tv = rnd(0.45, 1.05); }
+        v = G.tvOn ? L._tv : 0;
+        break;
+      case 'bass': v = audio.playing ? 0.2 + 1.3 * G.bass : 0.12; break;
+      default: break;
+    }
+    L._v = v;
+  }
+}
+
+function updateCars(dt) {
+  const m = G.map;
+  if (!m.lanes) return;
+  G.carT -= dt;
+  if (G.carT <= 0) { G.carT = rnd(5, 13); spawnCar(); }
+  for (const c of G.cars) c.x += c.dir * c.v * dt;
+  G.cars = G.cars.filter((c) => c.x > -c.len * 2 && c.x < m.w + c.len);
+}
+const CAR_COLORS = [['#ece6da', '#a8a298'], ['#c8283c', '#741222'], ['#26386a', '#121a36'], ['#b8bcc8', '#6a6e7a'], ['#e8b838', '#946a10'], ['#2a2a32', '#101014']];
+function spawnCar() {
+  const m = G.map;
+  const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
+  const cu = 2 * m.hs, len = 48 * cu;
+  const [b, s] = CAR_COLORS[(Math.random() * CAR_COLORS.length) | 0];
+  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: makeCar(b, s, lane.dir > 0), len, cu };
+  G.cars.push(c);
+  const dy = Math.abs(G.hero.y - lane.y);
+  const range = 260 * m.hs;
+  if (dy < range && G.mode !== 'title') {
+    const tCross = clamp(Math.abs(G.hero.x - (c.x + len / 2)) / c.v, 0.4, 6);
+    audio.whoosh(tCross, c.dir > 0 ? -0.9 : 0.9, c.dir > 0 ? 0.9 : -0.9, 0.02 + 0.22 * (1 - dy / range));
+  }
+}
+
+function initRain() {
+  const n = Math.round((W * H) / (DPR * DPR) / 1500);
+  G.rain = Array.from({ length: n }, () => newDrop(true));
+}
+function newDrop(init) {
+  const near = Math.random() < 0.32;
+  return {
+    x: Math.random() * (W + H * 0.3), y: init ? Math.random() * H : -Math.random() * H * 0.25,
+    v: (near ? 1.45 : 0.95) * H * rnd(0.85, 1.1), near, land: H * rnd(0.1, 1.0), len: near ? 5 : 3,
+  };
+}
+function initGlass() {
+  const g = MAPS.home.windowGlass;
+  G.glass = Array.from({ length: 22 }, () => ({ x: g.x + Math.random() * g.w, y: g.y + Math.random() * g.h, v: rnd(4, 26), len: (Math.random() * 3 + 1) | 0 }));
+}
+function burstNotes(n, x, y) {
+  const m = G.map;
+  for (let i = 0; i < n; i++) {
+    const sp = m.noteSpots ? m.noteSpots[(Math.random() * m.noteSpots.length) | 0] : null;
+    const px = x ?? (sp ? sp.x : G.hero.x), py = y ?? (sp ? sp.y : G.hero.y - 50 * m.hs);
+    G.notes.push({ x: px + rnd(-10, 10) * m.hs, y: py, t: -i * 0.12, life: rnd(2, 3), spr: NOTE_SPRITES[(Math.random() * 4) | 0], ph: Math.random() * 6 });
+  }
+}
+
+function updateFx(dt) {
+  const m = G.map;
+  // rain + ripples
+  if (m.outdoor) {
+    for (const d of G.rain) {
+      d.y += d.v * dt; d.x -= d.v * 0.22 * dt;
+      if (d.y >= d.land) {
+        if (G.ripples.length < 70 && (d.near || Math.random() < 0.5)) {
+          const wx = (d.x + camL) / Z, wy = (d.land + camT) / Z;
+          for (const z of m.puddles) if (inRect(z, wx, wy)) { G.ripples.push({ x: wx, y: wy, t: 0, life: rnd(0.45, 0.8), r: rnd(2, 4.5) }); break; }
+        }
+        Object.assign(d, newDrop(false));
+      }
+    }
+    // sea sparkles
+    const sea = m.sea;
+    const vx0 = camL / Z, vy0 = camT / Z, vx1 = (camL + W) / Z, vy1 = (camT + H) / Z;
+    const ix0 = Math.max(sea.x, vx0), iy0 = Math.max(sea.y, vy0), ix1 = Math.min(sea.x + sea.w, vx1), iy1 = Math.min(sea.y + sea.h, vy1);
+    if (ix1 > ix0 && iy1 > iy0) {
+      const rate = 26 * ((ix1 - ix0) * (iy1 - iy0)) / (500 * 250);
+      let n = rate * dt;
+      while (n > 0) {
+        if (Math.random() < n) {
+          G.sparkles.push({ x: rnd(ix0, ix1), y: rnd(iy0, iy1), t: 0, life: rnd(0.25, 0.9), w: (Math.random() * 3 + 1) | 0, c: ['#fff6d0', '#bfe8ff', '#ffe08a'][(Math.random() * 3) | 0] });
+        }
+        n -= 1;
+      }
+    }
+  } else {
+    // window rain on the glass
+    const g = m.windowGlass;
+    for (const d of G.glass) {
+      d.y += d.v * dt;
+      if (Math.random() < dt * 0.5) d.v = rnd(4, 40);
+      if (d.y > g.y + g.h) { d.y = g.y; d.x = g.x + Math.random() * g.w; }
+    }
+    // notes while music plays
+    if (audio.playing) {
+      G.noteT -= dt;
+      if (G.noteT <= 0) { G.noteT = rnd(0.35, 0.8) * (1.25 - G.bass * 0.6); burstNotes(1); }
+    }
+  }
+  for (const r of G.ripples) r.t += dt;
+  G.ripples = G.ripples.filter((r) => r.t < r.life);
+  for (const s of G.sparkles) s.t += dt;
+  G.sparkles = G.sparkles.filter((s) => s.t < s.life);
+  for (const s of G.splashes) {
+    s.t += dt; s.vy += 260 * dt;
+    s.x += s.vx * m.hs * dt; s.y += s.vy * m.hs * dt;
+  }
+  G.splashes = G.splashes.filter((s) => s.t < s.life);
+  for (const n of G.notes) {
+    n.t += dt;
+    if (n.t > 0) { n.y -= 16 * m.hs * dt; n.x += Math.sin(n.t * 3 + n.ph) * 8 * m.hs * dt; }
+  }
+  G.notes = G.notes.filter((n) => n.t < n.life);
+  if (G.notes.length > 40) G.notes.splice(0, G.notes.length - 40);
+  if (G.marker) G.marker.t += dt;
+  if (G.marker && G.marker.bad && G.marker.t > 0.5) G.marker = null;
+}
+
+function update(dt) {
+  G.t += dt;
+  audio.sample();
+  // bass level + kick transient -> drives neon / speaker / EQ glow
+  const raw = audio.bass();
+  G.bassAvg = (G.bassAvg || 0) + (raw - (G.bassAvg || 0)) * 0.035;
+  const b = Math.min(1, clamp((raw - 0.45) / 0.35, 0, 1) * 0.45 + clamp((raw - G.bassAvg) * 7, 0, 1) * 0.75);
+  G.bass += (b - G.bass) * (b > G.bass ? 0.6 : 0.09);
+  Dlg.update(dt);
+  if (G.mode === 'play') updateHero(dt);
+  else if (G.mouse) { G.mouse = null; document.body.classList.remove('follow'); }
+  if (G.mode === 'chill') G.chillT += dt;
+  if (G.mode === 'play') updateNear(dt);
+  if (G.mode === 'play') updateTriggers();
+  padEl.classList.toggle('ghost', G.mode === 'play' && !G.joy);
+  updateCamera(dt, false);
+  updateLights(dt);
+  updateCars(dt);
+  updateFx(dt);
+  G.reel += dt * (audio.playing ? 7 : 0);
+}
+
+// ================================================================ render
+const wsx = (x) => Math.floor((x * Z) / K) * K - camL;  // world -> screen, snapped to the art-pixel grid
+const wsy = (y) => Math.floor((y * Z) / K) * K - camT;
+
+function drawSky() {
+  const h = -camT;
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#02030a');
+  g.addColorStop(0.65, '#0a1224');
+  g.addColorStop(1, '#1a3048');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, h);
+}
+
+function drawMoon() {
+  const h = -camT;
+  const mx = W * 0.72, my = h - H * 0.3;
+  if (my < -H * 0.1) return;
+  ctx.globalCompositeOperation = 'lighter';
+  const s = lightSprite('#7f98d0');
+  ctx.globalAlpha = 0.45;
+  ctx.drawImage(s, mx - H * 0.16, my - H * 0.16, H * 0.32, H * 0.32);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = '#f2f0ff';
+  const u = K * 2, cx = Math.round(mx / u) * u, cy = Math.round(my / u) * u;
+  for (let y = -5; y <= 5; y++) {
+    for (let x = -5; x <= 5; x++) {
+      if (x * x + y * y > 26) continue;
+      if ((x - 2.6) * (x - 2.6) + (y + 1.6) * (y + 1.6) < 20) continue;
+      ctx.fillRect(cx + x * u, cy + y * u, u, u);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawCar(c) {
+  const w = 48 * 2 * K, hgt = 18 * 2 * K;
+  ctx.drawImage(c.spr, wsx(c.x), wsy(c.y) - hgt, w, hgt);
+}
+
+function drawHero() {
+  const h = G.hero;
+  const fx = wsx(h.x), fy = wsy(h.y);
+  ctx.fillStyle = 'rgba(8,6,22,.4)';
+  if (!h.sit) {
+    ctx.fillRect(fx - 6 * K, fy - K, 12 * K, K);
+    ctx.fillRect(fx - 7 * K, fy, 14 * K, K);
+    ctx.fillRect(fx - 5 * K, fy + K, 10 * K, K);
+  }
+  const col = h.moving ? h.frame : 0;
+  const bob = h.moving && (h.frame === 0 || h.frame === 2) ? -K : 0;
+  const sx = col * HERO.W, sy = h.face * HERO.H;
+  if (h.sit) {
+    const cut = 40;
+    ctx.drawImage(heroSheet, sx, sy, HERO.W, cut, fx - HERO.FX * K, fy - (cut + 2) * K, HERO.W * K, cut * K);
+  } else {
+    ctx.drawImage(heroSheet, sx, sy, HERO.W, HERO.H, fx - HERO.FX * K, fy - HERO.FY * K + bob, HERO.W * K, HERO.H * K);
+  }
+}
+
+function renderLights() {
+  const m = G.map;
+  const bx = Math.floor(camL / K), by = Math.floor(camT / K);
+  const ox = bx * K - camL, oy = by * K - camT;
+  const s = Z / K;
+  lx.globalCompositeOperation = 'source-over';
+  lx.globalAlpha = 1;
+  lx.fillStyle = `rgb(${m.ambient})`;
+  lx.fillRect(0, 0, LW, LH);
+  lx.globalCompositeOperation = 'lighter';
+  gx.globalCompositeOperation = 'source-over';
+  gx.clearRect(0, 0, LW, LH);
+  gx.globalCompositeOperation = 'lighter';
+  for (const L of m.lights) {
+    const I = L._v;
+    if (!(I > 0.01)) continue;
+    const px = L.x * s - bx, py = L.y * s - by, rr = L.r * s;
+    if (px + rr * 2 < 0 || py + rr * 3 < 0 || px - rr * 2 > LW || py - rr > LH) continue;
+    const spr = lightSprite(L.c);
+    lx.globalAlpha = Math.min(1, I * L.i);
+    lx.drawImage(spr, px - rr, py - rr, rr * 2, rr * 2);
+    if (L.g) {
+      const gr = rr * L.gr * 2;
+      gx.globalAlpha = Math.min(1, I * L.g);
+      gx.drawImage(spr, px - gr, py - gr, gr * 2, gr * 2);
+      if (L.refl) {
+        const sh = 0.75 + 0.25 * Math.sin(G.t * 3.1 + L.ph);
+        gx.globalAlpha = Math.min(1, I * L.g * 0.3 * sh);
+        gx.drawImage(spr, px - gr * 0.3, py + gr * 0.7, gr * 0.6, gr * 3.4);
+      }
+    }
+  }
+  // headlights
+  for (const c of G.cars) {
+    const hx = (c.dir > 0 ? c.x + c.len : c.x) * s - bx;
+    const hy = (c.y - 9 * c.cu) * s - by;
+    const tx = (c.dir > 0 ? c.x : c.x + c.len) * s - bx;
+    const Lb = c.len * 1.4 * s;
+    lx.globalAlpha = 0.9;
+    const ls = lightSprite('#fff0c8');
+    lx.drawImage(ls, hx + c.dir * Lb * 0.5 - Lb * 0.6, hy - Lb * 0.35, Lb * 1.2, Lb * 0.9);
+    gx.globalAlpha = 1;
+    const grd = gx.createLinearGradient(hx, hy, hx + c.dir * Lb, hy);
+    grd.addColorStop(0, 'rgba(255,242,205,.7)');
+    grd.addColorStop(1, 'rgba(255,242,205,0)');
+    gx.fillStyle = grd;
+    gx.beginPath();
+    gx.moveTo(hx, hy - 1); gx.lineTo(hx + c.dir * Lb, hy - Lb * 0.1);
+    gx.lineTo(hx + c.dir * Lb, hy + Lb * 0.26); gx.lineTo(hx, hy + 1.5);
+    gx.closePath(); gx.fill();
+    const hs = 6 * c.cu * s;
+    gx.drawImage(ls, hx - hs, hy - hs, hs * 2, hs * 2);
+    gx.globalAlpha = 0.8;
+    gx.drawImage(lightSprite('#ff2a2a'), tx - hs * 0.7, hy - hs * 0.7, hs * 1.4, hs * 1.4);
+  }
+  lx.globalAlpha = 1; gx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(lc, ox, oy, LW * K, LH * K);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(gc, ox, oy, LW * K, LH * K);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function drawPost() {
+  const m = G.map, t = G.t;
+  const u = K;
+  if (m.outdoor && camT < 0) drawMoon();
+  ctx.globalCompositeOperation = 'lighter';
+  // sea sparkles
+  for (const s of G.sparkles) {
+    const k = s.t / s.life;
+    ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.9;
+    ctx.fillStyle = s.c;
+    ctx.fillRect(wsx(s.x), wsy(s.y), s.w * u, u);
+  }
+  // blinking beacons
+  for (const L of m.lights) {
+    if (!L.dot || !(L._v > 0.05)) continue;
+    ctx.globalAlpha = Math.min(1, L._v * 1.2);
+    ctx.fillStyle = L.dot;
+    ctx.fillRect(wsx(L.x) - u, wsy(L.y) - u, u * 2, u * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // ripples
+  ctx.fillStyle = '#c4d8ff';
+  for (const r of G.ripples) {
+    const k = r.t / r.life;
+    const rad = 1 + k * r.r;
+    ctx.globalAlpha = (1 - k) * 0.45;
+    const cx = wsx(r.x), cy = wsy(r.y);
+    const n = Math.max(8, Math.round(rad * 5));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      ctx.fillRect(cx + Math.round(Math.cos(a) * rad * 1.7) * u, cy + Math.round(Math.sin(a) * rad * 0.7) * u, u, u);
+    }
+  }
+  // splashes
+  ctx.fillStyle = '#d6e6ff';
+  for (const s of G.splashes) {
+    ctx.globalAlpha = (1 - s.t / s.life) * 0.85;
+    ctx.fillRect(wsx(s.x), wsy(s.y), u, u);
+  }
+  // glass rain (home)
+  if (!m.outdoor) {
+    ctx.fillStyle = '#b8c8ff';
+    ctx.globalAlpha = 0.28;
+    const hu = Math.max(1, Math.round(K / 2));
+    for (const d of G.glass) {
+      const x = wsx(d.x), y = wsy(d.y);
+      ctx.fillRect(x, y, hu, hu * (2 + d.len * 2));
+    }
+  }
+  // music notes
+  for (const n of G.notes) {
+    if (n.t < 0) continue;
+    const k = n.t / n.life;
+    ctx.globalAlpha = k < 0.15 ? k / 0.15 : Math.max(0, (1 - k) / 0.85);
+    ctx.drawImage(n.spr, wsx(n.x), wsy(n.y), 5 * u, 6 * u);
+  }
+  ctx.globalAlpha = 1;
+  // rain (screen space)
+  if (m.outdoor) {
+    const ru = Math.max(1, Math.round(K / 2));
+    for (const pass of [0, 1]) {
+      ctx.fillStyle = pass ? 'rgba(214,228,255,.55)' : 'rgba(160,180,230,.28)';
+      for (const d of G.rain) {
+        if (d.near !== !!pass) continue;
+        const bx = Math.round(d.x / ru) * ru, by = Math.round(d.y / ru) * ru;
+        for (let i = 0; i < d.len; i++) ctx.fillRect(bx + Math.round(i * 0.45) * ru, by - i * ru * 2, ru, ru * 2);
+      }
+    }
+  }
+  // tap marker
+  if (G.marker) {
+    const mk2 = G.marker;
+    const cx = wsx(mk2.x), cy = wsy(mk2.y);
+    ctx.fillStyle = mk2.bad ? '#ff5070' : '#3ff0ff';
+    for (let ring = 0; ring < 2; ring++) {
+      const k = ((mk2.t * 1.4 + ring * 0.5) % 1);
+      const rad = 1 + k * 4;
+      ctx.globalAlpha = 1 - k;
+      const n = Math.max(8, Math.round(rad * 6));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        ctx.fillRect(cx + Math.round(Math.cos(a) * rad * 1.6) * u, cy + Math.round(Math.sin(a) * rad * 0.8) * u, u, u);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ff4fb0';
+    const by = cy - (6 + Math.round(Math.abs(Math.sin(mk2.t * 6)) * 2)) * u;
+    ctx.fillRect(cx - u, by, 3 * u, u); ctx.fillRect(cx, by + u, u, u);
+  }
+  // interact bubble above head
+  if (G.near && (G.mode === 'play')) {
+    const h = G.hero;
+    const bmp = G.near.icon === '♪' ? BUBBLE_NOTE : BUBBLE_EXCLAIM;
+    const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;
+    const hop = Math.round(Math.abs(Math.sin(t * 6)) * 2);
+    const x = wsx(h.x) - 6 * u;
+    const y = wsy(h.y) - (HERO.FY + 13 + hop - pop) * u;
+    ctx.drawImage(bmp, x, y, 12 * u, 12 * u);
+  }
+  // vignette
+  ctx.drawImage(vignette, 0, 0);
+}
+
+function drawDebug() {
+  const m = G.map;
+  ctx.lineWidth = 2;
+  const R = (r, c) => { ctx.strokeStyle = c; ctx.strokeRect(r.x * Z - camL, r.y * Z - camT, r.w * Z, r.h * Z); };
+  m.walk.forEach((r) => R(r, '#0f0'));
+  m.blocks.forEach((r) => R(r, '#f33'));
+  m.interact.forEach((it) => { R(it.zone, '#ff0'); R(it.hit, 'rgba(255,0,255,.6)'); });
+  m.triggers.forEach((t) => R(t.rect, '#0ff'));
+  const [bx, by, bw, bh] = heroBox(m, G.hero.x, G.hero.y);
+  R({ x: bx, y: by, w: bw, h: bh }, '#fff');
+  if (G.path) {
+    ctx.strokeStyle = '#0ff'; ctx.beginPath();
+    ctx.moveTo(G.hero.x * Z - camL, G.hero.y * Z - camT);
+    for (const p of G.path) ctx.lineTo(p.x * Z - camL, p.y * Z - camT);
+    ctx.stroke();
+  }
+}
+
+function render() {
+  const m = G.map;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = m.bg;
+  ctx.fillRect(0, 0, W, H);
+  camL = Math.round(G.cam.x * Z - W / 2);
+  camT = Math.round(G.cam.y * Z - H / 2);
+  if (m.outdoor && camT < 0) drawSky();
+  if (m.pre) ctx.drawImage(m.pre, -camL, -camT);
+  else {
+    ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
+    ctx.drawImage(m.image, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  const hy = G.hero.y;
+  for (const c of G.cars) if (c.y <= hy) drawCar(c);
+  drawHero();
+  for (const c of G.cars) if (c.y > hy) drawCar(c);
+  renderLights();
+  drawPost();
+  if (DEBUG) drawDebug();
+}
+
+// ================================================================ HUD canvases
+const tape = $('#tape').getContext('2d');
+const eq = $('#eq').getContext('2d');
+const bands = new Float32Array(14), eqLv = new Float32Array(14), eqPk = new Float32Array(14);
+function drawHud(dt) {
+  // cassette
+  const g = tape;
+  g.clearRect(0, 0, 48, 30);
+  const r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  r(1, 1, 46, 28, '#0c0818');
+  r(2, 2, 44, 26, '#3a2a6a');
+  r(4, 4, 40, 9, '#f4ead8');
+  r(4, 9, 40, 2, '#ff4fb0');
+  r(4, 11, 40, 1, '#3ff0ff');
+  r(6, 5, 14, 1, '#6a5a8a'); r(6, 7, 20, 1, '#6a5a8a');
+  r(36, 5, 6, 3, '#ff4fb0');
+  r(11, 14, 26, 9, '#0c0818');
+  // tape spool amounts
+  r(13, 15, 22, 7, '#2a1a1a');
+  for (const [cx, cy] of [[17, 18], [31, 18]]) {
+    r(cx - 3, cy - 2, 7, 5, '#e9e2ff');
+    r(cx - 2, cy - 3, 5, 7, '#e9e2ff');
+    r(cx - 1, cy - 1, 3, 3, '#0c0818');
+    const a = G.reel;
+    for (let k = 0; k < 3; k++) {
+      const aa = a + (k * Math.PI * 2) / 3;
+      r(cx + Math.round(Math.cos(aa) * 2), cy + Math.round(Math.sin(aa) * 2), 1, 1, '#6a5aa0');
+    }
+  }
+  r(10, 24, 28, 4, '#251a48');
+  r(14, 25, 2, 2, '#0c0818'); r(32, 25, 2, 2, '#0c0818');
+  // EQ meter
+  audio.bands(14, bands);
+  const e = eq;
+  e.clearRect(0, 0, 43, 20);
+  for (let i = 0; i < 14; i++) {
+    const target = audio.playing ? Math.min(1, bands[i] * 1.15) : 0;
+    eqLv[i] = target > eqLv[i] ? target : Math.max(0, eqLv[i] - dt * 1.8);
+    eqPk[i] = Math.max(eqLv[i], eqPk[i] - dt * 0.5);
+    const lv = Math.round(eqLv[i] * 10);
+    for (let k = 0; k < 10; k++) {
+      e.fillStyle = k < lv ? (k < 6 ? '#3dff7a' : k < 8 ? '#ffe35a' : '#ff4fb0') : 'rgba(255,255,255,.08)';
+      e.fillRect(1 + i * 3, 19 - k * 2 - 1, 2, 1);
+    }
+    const pk = Math.round(eqPk[i] * 10) - 1;
+    if (pk >= 0 && audio.playing) { e.fillStyle = '#fff'; e.fillRect(1 + i * 3, 19 - pk * 2 - 1, 2, 1); }
+  }
+}
+
+// ================================================================ boot
+function loadImg(src) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = src;
+  });
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  requestAnimationFrame(loop);
+  if (!G.map) return;
+  try {
+    update(dt);
+    render();
+    drawHud(dt);
+  } catch (err) {
+    // never let one bad frame freeze the game
+    if (!loop.warned) { console.error(err); loop.warned = true; }
+  }
+}
+
+async function startGame() {
+  if (G.mode !== 'title') return;
+  audio.init();
+  audio.setOutdoor(G.map.outdoor, 0.05);
+  audio.play(0);
+  $('#title').classList.add('hide');
+  G.mode = 'play';
+  await wait(700);
+  await say(['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。']);
+  toast(IS_PC
+    ? '矢印キー / WASD：移動（Shiftではや歩き）\nクリック：そこへ歩く　長押し：カーソルの方へ\nSpace / Enter：しらべる・会話を送る'
+    : '左下をドラッグ：移動\nマップをタップ：そこへ歩く\nCHECK：しらべる', 5200);
+}
+$('#title').addEventListener('click', startGame);
+$('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
+
+async function boot() {
+  const [town, home, hero] = await Promise.all([loadImg(MAPS.town.img), loadImg(MAPS.home.img), loadImg('assets/hero_4x4.png')]);
+  MAPS.town.image = town; MAPS.town.w = town.width; MAPS.town.h = town.height;
+  MAPS.home.image = home; MAPS.home.w = home.width; MAPS.home.h = home.height;
+  try {
+    heroSheet = processHero(hero);
+  } catch (err) {
+    // file:// pages cannot read canvas pixels -> use the pre-processed sheet
+    heroSheet = await loadImg(HERO_SHEET_DATA);
+  }
+  resize();
+  const startMap = new URLSearchParams(location.search).get('map') === 'town' ? 'town' : 'home';
+  setMap(startMap);
+  const sp = G.map.start;
+  G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0;
+  updateCamera(0, true);
+  G.mode = 'title';
+  $('#loading').classList.add('hide');
+  audio.onChange();
+  requestAnimationFrame(loop);
+  // expose for debugging
+  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render };
+}
+
+addEventListener('resize', () => resize());
+if (window.visualViewport) visualViewport.addEventListener('resize', () => resize());
+boot();

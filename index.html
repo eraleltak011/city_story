@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>CITY FM 80.5: MIDNIGHT WALK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="pcHelp">
+  <h2>CONTROLS</h2>
+  <dl>
+    <dt>↑↓←→ / WASD</dt><dd>移動</dd>
+    <dt>Shift + 移動</dt><dd>はや歩き</dd>
+    <dt>クリック</dt><dd>そこへ歩く（物をクリックで近づいて調べる）</dd>
+    <dt>クリック長押し</dt><dd>カーソルの方へ歩き続ける</dd>
+    <dt>Space / Enter / Z</dt><dd>しらべる・会話を送る・決定</dd>
+    <dt>Esc / X</dt><dd>キャンセル・ベンチから立つ</dd>
+    <dt>↑↓ / 1〜9</dt><dd>選択肢をえらぶ</dd>
+    <dt>M / N</dt><dd>次の曲 / 前の曲</dd>
+    <dt>P</dt><dd>再生・停止</dd>
+    <dt>L</dt><dd>手持ちの音源を読み込む</dd>
+  </dl>
+</aside>
+<div id="frame">
+  <canvas id="c"></canvas>
+  <div id="touch"></div>
+
+  <!-- CITY FM cassette mini player -->
+  <div id="hud" class="ui">
+    <div class="deck">
+      <canvas id="tape" width="48" height="30" title="next track"></canvas>
+      <div class="info">
+        <div class="station"><span class="onair">●</span>CITY FM 80.5<span class="np">NOW PLAYING</span></div>
+        <div class="marquee"><span id="songTitle">— STAND BY —</span></div>
+      </div>
+      <canvas id="eq" width="43" height="20"></canvas>
+    </div>
+    <div class="btns">
+      <button data-a="prev" aria-label="前の曲">◀◀</button>
+      <button data-a="play" aria-label="再生/停止" id="playBtn">▶</button>
+      <button data-a="next" aria-label="次の曲">▶▶</button>
+      <button data-a="load" aria-label="音源を読み込む">LOAD</button>
+    </div>
+  </div>
+
+  <!-- floating virtual pad -->
+  <div id="pad"><canvas id="padBase"></canvas><canvas id="padKnob"></canvas></div>
+
+  <!-- action button -->
+  <button id="act" class="ui" aria-label="調べる"><span class="ico">!</span><span class="lbl">CHECK</span></button>
+
+  <!-- RPG dialog -->
+  <div id="dialog" class="ui" hidden>
+    <div class="name"></div>
+    <div class="text"></div>
+    <div class="choices"></div>
+    <div class="cursor">▼</div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="chill"><div class="bar top"></div><div class="bar bottom"><span class="sp">CHILL MODE ― タップで立ち上がる</span><span class="pc">CHILL MODE ― クリック / Esc で立ち上がる</span></div></div>
+  <div id="fade"></div>
+
+  <div id="title">
+    <div class="logo">
+      <div class="l1">CITY FM <b>80.5</b></div>
+      <div class="l2">MIDNIGHT WALK</div>
+    </div>
+    <div class="start"><span class="sp">TAP TO START</span><span class="pc">CLICK / ENTER TO START</span></div>
+    <div class="sub">HEADPHONES RECOMMENDED ･ 2026</div>
+  </div>
+  <div id="loading"><span>LOADING</span><i></i></div>
+
+  <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
+</div>
+<script src="js/data.js" defer></script>
+<script src="js/sprites.js" defer></script>
+<script src="js/audio.js" defer></script>
+<script src="js/hero_sheet.js" defer></script>
+<script src="js/main.js" defer></script>
+</body>
+</html>
