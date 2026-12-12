@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<p>Builds the virtual-resolution assets from the original pictures
+<p>Builds the virtual-resolution assets from the original pictures (each map's <code>src</code>)
 (maps, the hero from <code>assets/hero_sheet.png</code>, the foreground atlas). Serve the project over http
 (pixel reads are blocked on file://), open this page, then download every file below into the
 paths shown. Re-run whenever <code>js/data.js</code> foreground pieces change.</p>
@@ -142,6 +142,7 @@ function cutPiece(vmap, Z, f) {
   const key = KEYS[f.key];
   for (let i = 0; i < n; i++) {
     if (hint[i * 4 + 3] < 128) { bg[i] = 1; continue; }
+    if (f.raw) continue;                       // solid block (booths, cabinets): keep the whole shape
     if (key && key(img[i * 4], img[i * 4 + 1], img[i * 4 + 2])) { bg[i] = 1; continue; }
     const b = q(i);
     const pb = soft(ring, b) / Math.max(1, rn), pi = soft(inside, b) / Math.max(1, inn);
@@ -227,9 +228,10 @@ function heroFromCutout(img) {
 
 // ------------------------------------------------------------------ run
 (async () => {
-  const [town, home] = await Promise.all(['../assets/map_town.png', '../assets/map_home.png'].map(loadImg));
+  const maps = Object.values(MAPS);
+  const srcs = await Promise.all(maps.map((m) => loadImg('../' + m.src)));
   const atlasJs = {};
-  for (const [m, img] of [[MAPS.town, town], [MAPS.home, home]]) {
+  for (const [m, img] of maps.map((m, i) => [m, srcs[i]])) {
     const hs = m.heroH / 52;
     const vw = Math.round(img.width / hs), vh = Math.round(img.height / hs);
     m.image = img;

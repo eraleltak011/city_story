@@ -12,6 +12,8 @@ const L = (o) => ({ i: 1, t: 'lamp', g: 0, gr: 0.45, ph: Math.random() * 10, ...
 // ---------------------------------------------------------------- TOWN
 const town = {
   id: 'town',
+  title: 'SEASIDE AVENUE ― AM 1:24',
+  src: 'assets/map_town.png',            // original picture (tools/build_px.html)
   img: 'assets/map_town_px.png',
   fgImg: 'assets/fg_town.png',
   outdoor: true,
@@ -99,17 +101,25 @@ const town = {
       L({ x, y, r: 36, c: '#ffd890', t: 'twinkle', g: 0.8, gr: 0.8 })),
   ],
   interact: [
-    { id: 'records', icon: '!', hit: [290, 912, 724, 1262], zone: [430, 1240, 575, 1335], spot: [503, 1295], face: 1 },
-    { id: 'cafe', icon: '!', hit: [798, 895, 1150, 1232], zone: [880, 1240, 995, 1330], spot: [938, 1292], face: 1 },
+    { id: 'records', icon: '!', hit: [290, 912, 724, 1262], zone: [430, 1240, 575, 1335], spot: [503, 1300], face: 1 },
+    { id: 'cafe', icon: '!', hit: [798, 895, 1150, 1232], zone: [880, 1240, 995, 1330], spot: [938, 1300], face: 1 },
+    { id: 'diner', icon: '!', hit: [1530, 1180, 1615, 1310], zone: [1510, 1318, 1625, 1375], spot: [1567, 1345], face: 1 },
     { id: 'board', icon: '!', hit: [806, 1232, 880, 1325], zone: [790, 1318, 900, 1375], spot: [843, 1345], face: 1 },
     { id: 'vending', icon: '!', hit: [48, 1170, 222, 1318], zone: [40, 1305, 232, 1375], spot: [135, 1342], face: 1 },
     { id: 'phone', icon: '♪', hit: [962, 1700, 1048, 1888], zone: [945, 1880, 1062, 1945], spot: [1005, 1912], face: 1 },
-    { id: 'fm', icon: '♪', hit: [1048, 1438, 1498, 1958], zone: [1170, 1950, 1350, 2025], spot: [1260, 1990], face: 1 },
+    { id: 'fm', icon: '♪', hit: [1048, 1438, 1498, 1958], zone: [1170, 1950, 1350, 2025], spot: [1260, 1995], face: 1 },
     { id: 'bench', icon: '♪', hit: [862, 415, 993, 493], zone: [845, 488, 1010, 560], spot: [928, 520], face: 1, seat: [928, 478] },
     { id: 'bench', icon: '♪', hit: [1218, 415, 1348, 493], zone: [1200, 488, 1365, 560], spot: [1283, 520], face: 1, seat: [1283, 478] },
     { id: 'apt', icon: '!', hit: [320, 1790, 430, 1955], zone: [318, 1945, 432, 2040], spot: [375, 2012], face: 1 },
   ],
-  triggers: [{ rect: R([334, 1950, 416, 1986]), to: 'home', spawn: P(830, 1870), face: 1 }],
+  triggers: [
+    { rect: R([334, 1950, 416, 1986]), to: 'home', spawn: P(830, 1870), face: 1 },
+    // shop doors (just under each facade; the hero's feet reach them only when walking into the door)
+    { rect: R([470, 1272, 538, 1290]), to: 'records' },
+    { rect: R([905, 1272, 972, 1290]), to: 'cafe' },
+    { rect: R([1543, 1322, 1592, 1338]), to: 'diner' },
+    { rect: R([1218, 1970, 1302, 1986]), to: 'studio' },
+  ],
   sea: R([0, 118, 1659, 368]),
   lanes: [{ y: 782, dir: -1 }, { y: 1540, dir: 1 }],   // car baselines, source px
   start: P(375, 2012),
@@ -118,6 +128,8 @@ const town = {
 // ---------------------------------------------------------------- HOME
 const home = {
   id: 'home',
+  title: 'MY ROOM ／ STUDIO',
+  src: 'assets/map_home.png',
   img: 'assets/map_home_px.png',
   fgImg: 'assets/fg_home.png',
   outdoor: false,
@@ -175,7 +187,212 @@ const home = {
   start: P(830, 1230),
 };
 
-for (const m of [town, home]) {
+
+// ---------------------------------------------------------------- SHOP INTERIORS
+// The four pictures share one frame: room floor x 110..1548, the shop front at
+// the bottom with the door in its middle (x 700..970). The hero leaves by
+// walking down into the door.
+const FACADE = [[112, 1712, 1548, 1760], [575, 1680, 700, 1712], [690, 1652, 980, 1712], [970, 1680, 1095, 1712]];
+const ENTRY = P(835, 1585);
+const exitTo = (x, y) => ({ rect: R([705, 1622, 965, 1648]), to: 'town', spawn: P(x, y), face: 0 });
+const exitDoor = { id: 'exit', icon: '!', hit: [700, 1652, 970, 1985], zone: [700, 1570, 970, 1650], spot: [835, 1615], face: 0 };
+const interior = (o) => ({ outdoor: false, heroH: 236, bg: '#120e14', walk: [[110, 560, 1548, 1712]], start: ENTRY, ...o });
+
+const records = interior({
+  id: 'records',
+  title: 'RECORDS ― 深夜3時まで営業',
+  src: 'assets/map_records.jpeg', img: 'assets/map_records_px.png', fgImg: 'assets/fg_records.png',
+  ambient: [150, 128, 150],
+  walk: [[110, 790, 1548, 1712]],
+  blocks: [
+    ...FACADE,
+    [958, 760, 1548, 832],                                       // counter
+    [1450, 850, 1525, 925],                                      // plant
+    [1500, 860, 1548, 1090], [1466, 1090, 1548, 1195], [1440, 1210, 1548, 1480], // wall racks
+    [112, 820, 230, 1465],                                       // listening desk
+    [242, 1100, 308, 1165], [242, 1400, 308, 1448],              // stools
+    [400, 1050, 614, 1212], [738, 1050, 952, 1192], [1075, 1050, 1289, 1215],   // record bins
+    [400, 1400, 614, 1565], [738, 1400, 952, 1542], [1075, 1400, 1289, 1565],
+    [148, 1640, 235, 1712], [1325, 1655, 1405, 1712], [1430, 1625, 1525, 1712], // plants
+  ].map(R),
+  lights: [
+    L({ x: 285, y: 290, r: 220, c: '#ff4fa8', t: 'neon', i: 0.55, g: 0.7, gr: 0.5 }),
+    L({ x: 875, y: 290, r: 330, c: '#ff4fa8', t: 'neon', i: 0.55, g: 0.7, gr: 0.4 }),
+    L({ x: 1420, y: 290, r: 200, c: '#ff4fa8', t: 'neon', i: 0.55, g: 0.7, gr: 0.5 }),
+    L({ x: 875, y: 300, r: 260, c: '#40e8ff', t: 'neon', i: 0.35, g: 0.5, gr: 0.4 }),
+    L({ x: 525, y: 320, r: 420, c: '#ffc47a', i: 0.85, g: 0.5, gr: 0.25 }),
+    L({ x: 1225, y: 320, r: 420, c: '#ffc47a', i: 0.85, g: 0.5, gr: 0.25 }),
+    L({ x: 1480, y: 600, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.3 }),
+    L({ x: 175, y: 880, r: 170, c: '#ffd08a', i: 0.6, g: 0.5, gr: 0.4 }),
+    L({ x: 175, y: 1190, r: 170, c: '#ffd08a', i: 0.6, g: 0.5, gr: 0.4 }),
+    L({ x: 830, y: 1150, r: 520, c: '#ffb870', i: 0.45 }),
+    L({ x: 340, y: 1800, r: 170, c: '#ffd08a', i: 0.6, g: 0.5, gr: 0.3 }),
+    L({ x: 1310, y: 1800, r: 170, c: '#ffd08a', i: 0.6, g: 0.5, gr: 0.3 }),
+    L({ x: 168, y: 1060, r: 90, c: '#ff60c0', t: 'bass', i: 0.25, g: 0.3, gr: 0.5 }),
+    L({ x: 168, y: 1365, r: 90, c: '#40d8ff', t: 'bass', i: 0.25, g: 0.3, gr: 0.5 }),
+  ],
+  interact: [
+    { id: 'recCounter', icon: '!', hit: [958, 580, 1548, 832], zone: [990, 830, 1330, 905], spot: [1150, 870], face: 1 },
+    { id: 'recListen', icon: '♪', hit: [112, 930, 230, 1460], zone: [232, 1170, 340, 1335], spot: [292, 1255], face: 2 },
+    { id: 'recBin', icon: '!', hit: [400, 925, 614, 1212], zone: [400, 1212, 614, 1300], spot: [507, 1255], face: 1 },
+    { id: 'recBin', icon: '!', hit: [738, 925, 952, 1192], zone: [738, 1195, 952, 1300], spot: [845, 1255], face: 1 },
+    { id: 'recBin', icon: '!', hit: [1075, 925, 1289, 1215], zone: [1075, 1215, 1289, 1300], spot: [1182, 1258], face: 1 },
+    { id: 'recBin', icon: '!', hit: [400, 1280, 614, 1565], zone: [400, 1565, 614, 1640], spot: [507, 1600], face: 1 },
+    { id: 'recBin', icon: '!', hit: [738, 1280, 952, 1542], zone: [738, 1545, 952, 1580], spot: [845, 1565], face: 1 },
+    { id: 'recBin', icon: '!', hit: [1075, 1280, 1289, 1565], zone: [1075, 1565, 1289, 1640], spot: [1182, 1600], face: 1 },
+    { id: 'recWall', icon: '!', hit: [330, 350, 728, 785], zone: [330, 790, 728, 870], spot: [530, 830], face: 1 },
+    { id: 'recTapes', icon: '!', hit: [745, 390, 945, 785], zone: [745, 790, 945, 870], spot: [845, 830], face: 1 },
+    exitDoor,
+  ],
+  triggers: [exitTo(503, 1300)],
+  noteSpots: [P(168, 1040), P(168, 1340), P(1398, 640)],
+});
+
+const diner = interior({
+  id: 'diner',
+  title: 'DINER ― 24 HOURS',
+  src: 'assets/map_diner.jpeg', img: 'assets/map_diner_px.png', fgImg: 'assets/fg_diner.png',
+  ambient: [158, 140, 150],
+  blocks: [
+    ...FACADE,
+    [160, 560, 322, 632],                                        // jukebox
+    [610, 560, 775, 812],                                        // kitchen counter end
+    [958, 560, 1548, 810],                                       // main counter
+    [110, 730, 378, 1712],                                       // booths along the wall
+    [553, 995, 775, 1550],                                       // middle booths
+    [1072, 1045, 1142, 1500],                                    // counter stools
+    [1160, 935, 1548, 1430], [1180, 1440, 1380, 1565],           // counter island + stools
+    [1410, 1430, 1530, 1560],                                    // ticket machine
+    [1335, 1650, 1420, 1712], [1440, 1600, 1530, 1712],          // plants
+  ].map(R),
+  lights: [
+    L({ x: 240, y: 290, r: 200, c: '#ff4fa8', t: 'neon', i: 0.5, g: 0.7, gr: 0.5 }),
+    L({ x: 865, y: 290, r: 320, c: '#ff4fa8', t: 'neon', i: 0.5, g: 0.7, gr: 0.4 }),
+    L({ x: 1415, y: 290, r: 200, c: '#40e8ff', t: 'neon', i: 0.45, g: 0.7, gr: 0.5 }),
+    L({ x: 305, y: 320, r: 330, c: '#ffd08a', i: 0.8, g: 0.5, gr: 0.3 }),
+    L({ x: 1225, y: 320, r: 330, c: '#ffd08a', i: 0.8, g: 0.5, gr: 0.3 }),
+    L({ x: 240, y: 470, r: 190, c: '#ff7ab8', t: 'bass', i: 0.45, g: 0.6, gr: 0.45 }),
+    ...[770, 1010, 1255, 1495].map((y) => L({ x: 245, y, r: 190, c: '#ffcf80', i: 0.75, g: 0.55, gr: 0.35 })),
+    L({ x: 830, y: 1150, r: 520, c: '#fff0d0', i: 0.35 }),
+    L({ x: 1340, y: 1050, r: 360, c: '#ffe0b0', i: 0.45 }),
+    L({ x: 235, y: 1870, r: 150, c: '#ff4060', t: 'neon', i: 0.6, g: 1.0, gr: 0.5 }),
+    L({ x: 455, y: 1885, r: 140, c: '#ff70d0', t: 'neon', i: 0.55, g: 0.9, gr: 0.5 }),
+    L({ x: 1215, y: 1862, r: 130, c: '#ff70c0', t: 'neon', i: 0.5, g: 0.9, gr: 0.5 }),
+    L({ x: 1410, y: 1870, r: 130, c: '#40e8ff', t: 'neon', i: 0.5, g: 0.9, gr: 0.5 }),
+  ],
+  interact: [
+    { id: 'jukebox', icon: '♪', hit: [160, 365, 322, 630], zone: [150, 632, 345, 725], spot: [242, 672], face: 1 },
+    { id: 'dinerCounter', icon: '!', hit: [958, 640, 1210, 808], zone: [960, 810, 1190, 885], spot: [1075, 850], face: 1 },
+    { id: 'pie', icon: '!', hit: [1225, 580, 1420, 700], zone: [1195, 810, 1430, 885], spot: [1312, 850], face: 1 },
+    { id: 'dinerSeat', icon: '!', hit: [1160, 885, 1548, 1490], zone: [990, 1080, 1070, 1420], spot: [1032, 1250], face: 3 },
+    { id: 'booth', icon: '!', hit: [553, 935, 775, 1550], zone: [775, 1080, 870, 1420], spot: [820, 1250], face: 2 },
+    { id: 'booth', icon: '!', hit: [110, 730, 378, 1712], zone: [378, 820, 470, 1680], spot: [425, 1250], face: 2 },
+    { id: 'staff', icon: '!', hit: [388, 298, 552, 555], zone: [380, 560, 560, 650], spot: [470, 600], face: 1 },
+    exitDoor,
+  ],
+  triggers: [exitTo(1567, 1350)],
+  noteSpots: [P(240, 420), P(205, 470), P(280, 470)],
+});
+
+const cafe = interior({
+  id: 'cafe',
+  title: 'CAFE ― 深夜2時まで営業',
+  src: 'assets/map_cafe.jpeg', img: 'assets/map_cafe_px.png', fgImg: 'assets/fg_cafe.png',
+  ambient: [140, 116, 118],
+  walk: [[110, 620, 1548, 1712]],
+  blocks: [
+    ...FACADE,
+    [112, 600, 225, 680],                                        // speakers
+    [365, 600, 1272, 858],                                       // bar counter + stools
+    [1278, 600, 1540, 722],                                      // piano
+    [110, 675, 350, 985], [358, 870, 476, 985],                  // record shelf / crate
+    [118, 990, 478, 1712],                                       // sofa booths
+    [1280, 880, 1548, 975],                                      // plants
+    [1210, 960, 1548, 1135], [1035, 1120, 1362, 1310], [1035, 1330, 1362, 1640], // table sets (whole footprint)
+    [1422, 1230, 1548, 1320], [1440, 1400, 1548, 1475],          // menu board / phone
+    [1330, 1640, 1410, 1712], [1430, 1600, 1525, 1712],          // plants
+  ].map(R),
+  lights: [
+    ...[500, 720, 935, 1150].map((x) => L({ x, y: 380, r: 260, c: '#ffc070', i: 0.85, g: 0.6, gr: 0.3 })),
+    L({ x: 830, y: 330, r: 320, c: '#ffb860', i: 0.5 }),
+    L({ x: 345, y: 1110, r: 160, c: '#ffd08a', i: 0.75, g: 0.6, gr: 0.35 }),
+    L({ x: 345, y: 1340, r: 160, c: '#ffd08a', i: 0.75, g: 0.6, gr: 0.35 }),
+    L({ x: 345, y: 1580, r: 160, c: '#ffd08a', i: 0.75, g: 0.6, gr: 0.35 }),
+    L({ x: 165, y: 1205, r: 150, c: '#ffd08a', i: 0.7, g: 0.6, gr: 0.35 }),
+    L({ x: 165, y: 1425, r: 150, c: '#ffd08a', i: 0.7, g: 0.6, gr: 0.35 }),
+    L({ x: 1385, y: 985, r: 150, c: '#ffd08a', i: 0.7, g: 0.6, gr: 0.35 }),
+    L({ x: 1200, y: 1140, r: 150, c: '#ffd08a', i: 0.7, g: 0.6, gr: 0.35 }),
+    L({ x: 1200, y: 1400, r: 150, c: '#ffd08a', i: 0.7, g: 0.6, gr: 0.35 }),
+    L({ x: 350, y: 1815, r: 150, c: '#ffe0a0', i: 0.6, g: 0.6, gr: 0.35 }),
+    L({ x: 1295, y: 1815, r: 150, c: '#ffe0a0', i: 0.6, g: 0.6, gr: 0.35 }),
+    L({ x: 830, y: 1150, r: 480, c: '#ffa860', i: 0.3 }),
+    L({ x: 270, y: 850, r: 90, c: '#ff60c0', t: 'bass', i: 0.2, g: 0.25, gr: 0.5 }),
+  ],
+  interact: [
+    { id: 'master', icon: '!', hit: [445, 555, 1190, 790], zone: [560, 858, 1100, 940], spot: [800, 900], face: 1 },
+    { id: 'cafeTT', icon: '♪', hit: [112, 815, 350, 985], zone: [478, 862, 575, 990], spot: [528, 930], face: 2 },
+    { id: 'piano', icon: '♪', hit: [1278, 440, 1540, 720], zone: [1278, 722, 1540, 800], spot: [1400, 762], face: 1 },
+    { id: 'phone', icon: '♪', hit: [1440, 1340, 1548, 1475], zone: [1365, 1380, 1440, 1480], spot: [1402, 1432], face: 3 },
+    { id: 'menuBoard', icon: '!', hit: [1420, 1135, 1548, 1320], zone: [1365, 1200, 1420, 1330], spot: [1392, 1270], face: 3 },
+    { id: 'sofa', icon: '!', hit: [118, 990, 478, 1712], zone: [478, 1080, 570, 1660], spot: [522, 1350], face: 2 },
+    exitDoor,
+  ],
+  triggers: [exitTo(938, 1300)],
+  noteSpots: [P(270, 820), P(240, 840), P(1400, 520)],
+});
+
+const studio = interior({
+  id: 'studio',
+  title: 'CITY FM 80.5 ― STUDIO',
+  src: 'assets/map_studio.jpeg', img: 'assets/map_studio_px.png', fgImg: 'assets/fg_studio.png',
+  ambient: [112, 116, 158],
+  walk: [[110, 785, 1548, 1712]],
+  blocks: [
+    ...FACADE,
+    [110, 700, 232, 1025],                                       // angled record rack
+    [320, 760, 440, 785],                                        // equipment rack
+    [490, 760, 1170, 1032],                                      // DJ console
+    [1180, 760, 1290, 790], [1315, 760, 1452, 808], [1468, 760, 1540, 805], // plant, vending, water
+    [110, 1035, 555, 1615], [112, 1540, 188, 1672],              // recording booth, speaker
+    [1150, 1240, 1212, 1288], [1215, 1200, 1548, 1290],          // bin, shelf + plant
+    [1395, 1290, 1548, 1530],                                    // sofa
+    [1180, 1330, 1335, 1570],                                    // coffee table
+    [1178, 1640, 1290, 1712], [1335, 1660, 1410, 1712],          // armchair, side table
+    [1085, 1665, 1165, 1712], [1430, 1620, 1525, 1712],          // plants
+  ].map(R),
+  lights: [
+    L({ x: 345, y: 355, r: 220, c: '#ff4fa8', t: 'neon', i: 0.75, g: 1.0, gr: 0.5 }),
+    L({ x: 345, y: 395, r: 160, c: '#40e8ff', t: 'neon', i: 0.6, g: 0.9, gr: 0.5 }),
+    L({ x: 828, y: 568, r: 140, c: '#ff2a2a', t: 'neon', i: 0.75, g: 1.1, gr: 0.5 }),
+    L({ x: 828, y: 1712, r: 120, c: '#ff2a2a', t: 'neon', i: 0.6, g: 1.0, gr: 0.5 }),
+    L({ x: 455, y: 290, r: 260, c: '#ffcf80', i: 0.65, g: 0.6, gr: 0.3 }),
+    L({ x: 1210, y: 290, r: 260, c: '#ffcf80', i: 0.65, g: 0.6, gr: 0.3 }),
+    L({ x: 1080, y: 600, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.3 }),
+    L({ x: 830, y: 430, r: 480, c: '#4a6cff', i: 0.5 }),
+    L({ x: 655, y: 420, r: 120, c: '#ff7a30', t: 'twinkle', i: 0.5, g: 0.4, gr: 0.6 }),
+    L({ x: 1383, y: 650, r: 180, c: '#e8f4ff', i: 0.6, g: 0.5, gr: 0.4 }),
+    L({ x: 760, y: 700, r: 140, c: '#60ff90', t: 'bass', i: 0.3, g: 0.4, gr: 0.5 }),
+    L({ x: 830, y: 1250, r: 520, c: '#8090ff', i: 0.25 }),
+    L({ x: 1255, y: 1450, r: 200, c: '#ffcf80', i: 0.4 }),
+  ],
+  interact: [
+    { id: 'console', icon: '♪', hit: [490, 555, 1170, 1032], zone: [600, 1032, 1060, 1110], spot: [830, 1070], face: 1 },
+    { id: 'vending', icon: '!', hit: [1315, 530, 1452, 808], zone: [1300, 808, 1455, 880], spot: [1383, 845], face: 1 },
+    { id: 'water', icon: '!', hit: [1468, 560, 1540, 805], zone: [1458, 805, 1548, 880], spot: [1503, 845], face: 1 },
+    { id: 'stShelf', icon: '!', hit: [110, 470, 308, 1025], zone: [232, 790, 320, 880], spot: [280, 830], face: 1 },
+    { id: 'stDesk', icon: '♪', hit: [1180, 1315, 1335, 1570], zone: [1095, 1350, 1180, 1560], spot: [1138, 1455], face: 3 },
+    { id: 'stSofa', icon: '!', hit: [1395, 1245, 1548, 1530], zone: [1336, 1300, 1395, 1525], spot: [1366, 1420], face: 3 },
+    { id: 'booth3', icon: '!', hit: [110, 1035, 555, 1615], zone: [555, 1100, 640, 1600], spot: [598, 1350], face: 2 },
+    exitDoor,
+  ],
+  triggers: [exitTo(1260, 2000)],
+  noteSpots: [P(760, 640), P(560, 760), P(1110, 760)],
+});
+
+for (const m of [town, home, records, diner, cafe, studio]) {
+  for (const t of m.triggers) if (!t.spawn) { t.spawn = ENTRY; t.face = 1; }   // into a shop
+  m.walk = m.walk.map((a) => (Array.isArray(a) ? R(a) : a));
+  m.interact = m.interact.map((o) => ({ ...o }));
   for (const it of m.interact) {
     it.hit = R(it.hit);
     it.zone = R(it.zone);
@@ -184,7 +401,7 @@ for (const m of [town, home]) {
   }
 }
 
-const MAPS = { town, home };
+const MAPS = { town, home, records, diner, cafe, studio };
 
 // =============================================================
 //  Depth + life layers, written straight in SOURCE-IMAGE pixels.
@@ -196,6 +413,9 @@ const MAPS = { town, home };
 // =============================================================
 const rr = (x0, y0, x1, y1) => ({ r: [x0, y0, x1, y1] });
 const el = (cx, cy, rx, ry) => ({ e: [cx, cy, rx, ry] });
+// a foreground piece written in display units: base line + rects [x0, y0, x1, y1]
+const fd = (base, ...rects) => ({ base: Math.round(base * S), solid: rects.map((a) => rr(...a.map((v) => Math.round(v * S)))) });
+const fdr = (base, ...rects) => ({ ...fd(base, ...rects), raw: true });   // cut as-is, no keying
 const lamp = (x0, x1) => ({ base: 498, key: 'sea', s: [rr(x0, 240, x1, 302), rr(x0 + 10, 300, x1 - 10, 440), rr(x0 + 3, 428, x1 - 2, 498)] });
 const palm = (cx, cy, rx, trunk, pl) => ({ base: 505, key: 'sea', s: [el(cx, cy, rx, 74), { p: trunk }], solid: [pl] });
 
@@ -283,3 +503,27 @@ home.deck = {
   meter: { x: 907, y: 640, h: 28 },                                  // LED ladder on the mixer
   crt: [174, 1643, 254, 1699],                                      // CRT glass
 };
+
+// ---- shop interiors: things the hero can walk behind
+records.fg = [
+  fd(1212, [400, 925, 614, 1212]), fd(1192, [738, 925, 952, 1192]), fd(1215, [1075, 925, 1289, 1215]),
+  fd(1565, [400, 1278, 614, 1565]), fd(1542, [738, 1278, 952, 1542]), fd(1565, [1075, 1278, 1289, 1565]),
+  fd(1165, [236, 1035, 314, 1165]), fd(1448, [236, 1335, 314, 1448]),
+  fd(1715, [108, 1510, 275, 1715]), fd(1712, [1300, 1600, 1425, 1712]), fd(1715, [1400, 1505, 1548, 1715]),
+  fd(925, [1420, 740, 1548, 925]),
+];
+diner.fg = [
+  fdr(1550, [555, 934, 775, 1550]),
+  fd(1712, [1318, 1600, 1430, 1712]), fd(1715, [1410, 1525, 1548, 1715]),
+  fd(1500, [1066, 980, 1148, 1500]),
+  fd(1570, [1180, 1430, 1382, 1570]), fdr(1560, [1410, 1368, 1530, 1560]),
+];
+cafe.fg = [
+  fd(1320, [1418, 1130, 1548, 1320]), fd(975, [1275, 730, 1548, 975]),
+  fd(1712, [1300, 1500, 1430, 1712]), fd(1715, [1385, 1495, 1548, 1715]),
+];
+studio.fg = [
+  fd(1290, [1145, 1100, 1548, 1290]), fd(1570, [1175, 1310, 1340, 1570]),
+  fd(1712, [1170, 1595, 1295, 1712]), fd(1712, [1065, 1615, 1175, 1712]), fd(1715, [1385, 1515, 1548, 1715]),
+  fd(1672, [110, 1545, 192, 1672]),
+];
