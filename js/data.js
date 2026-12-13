@@ -823,7 +823,7 @@ town.npcs = [
   { id: 'mayu', spr: 'tf_girl', x: 1180, y: 885, name: 'マユ', sky: 'cd' },
   { id: 'salaryman', spr: 'tf_walkman', x: 590, y: 340, name: '会社員', sky: 'cd' },
   { id: 'skater', spr: 'tf_skater', x: 2305, y: 776, name: 'スケボー少年', sky: 'd' },
-  { id: 'biker', spr: 'tf_biker', x: 1330, y: 576, name: '革ジャンの人', sky: 'r' },
+  { id: 'biker', spr: 'tf_biker', x: 560, y: 905, name: '革ジャンの人', sky: 'r' },
   { id: 'grandpa', spr: 'tf_grandpa', x: 1480, y: 338, name: 'おじいさん', sky: 'cd' },
   { id: 'kenji', spr: 'kj_d0', x: 1180, y: 338, route: [[1180, 338], [2350, 338]], name: 'ケンジ' },
 ];
@@ -845,7 +845,7 @@ gamecenter.npcs = [
 ];
 sento.npcs = [
   { id: 'obaa', spr: 'tk_grandma', x: 800, y: 1760, clip: 1712, talkAt: [800, 1530, 0], name: 'おばあちゃん' },
-  { id: 'bather', spr: 'tk_bather', x: 1300, y: 1500, name: 'おじさん', sky: 'rc' },
+  { id: 'bather', spr: 'tk_bather', x: 1260, y: 1700, name: 'おじさん', sky: 'rc' },
 ];
 rooftop.npcs = [
   { id: 'radio', spr: 'tk_radio', x: 1330, y: 1082, name: '無線の人' },

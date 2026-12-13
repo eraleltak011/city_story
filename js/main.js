@@ -1197,6 +1197,9 @@ function setFace(vx, vy) {
   else if (!((h.face === 2 && vx < 0) || (h.face === 3 && vx > 0) || (h.face === 1 && vy < 0) || (h.face === 0 && vy > 0))) h.face = vx < 0 ? 2 : 3;
 }
 
+/** Walking speed in hero-heights/52 per second (Shift / a long joystick push go faster). */
+const HERO_SPEED = 84;
+
 function updateHero(dt) {
   const h = G.hero, m = G.map;
   let vx = 0, vy = 0, sf = 1;
@@ -1210,7 +1213,7 @@ function updateHero(dt) {
     else if (G.path) {
       const wp = G.path[0];
       const dx = wp.x - h.x, dy = wp.y - h.y, d = Math.hypot(dx, dy);
-      const step = 64 * m.hs * dt;
+      const step = HERO_SPEED * m.hs * dt;
       if (d <= step) {
         const ox = h.x, oy = h.y;
         tryMove(dx, dy);
@@ -1227,7 +1230,7 @@ function updateHero(dt) {
     }
   }
   if (vx || vy) {
-    const spd = 64 * m.hs * sf;
+    const spd = HERO_SPEED * m.hs * sf;
     const ox = h.x, oy = h.y;
     tryMove(vx * spd * dt, vy * spd * dt);
     const prog = Math.hypot(h.x - ox, h.y - oy);
@@ -1246,7 +1249,7 @@ function updateHero(dt) {
 function animate(dt, sf) {
   const h = G.hero;
   if (!sf) { h.frame = 0; return; }
-  h.anim += dt * 8.5 * (0.6 + 0.4 * sf);
+  h.anim += dt * 10.5 * (0.6 + 0.4 * sf);
   const f = Math.floor(h.anim) % 4;
   if (f !== h.frame) {
     h.frame = f;

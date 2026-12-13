@@ -189,8 +189,9 @@ function refreshCast(m) {
     n.cx = n.x; n.cy = n.y; n.ph = n.ph ?? Math.random() * 6; n.dir = n.dir || 1; n.pause = 0; n.emote = null; n.emoteT = rnd(3, 9);
     n.w = w; n.h = h;
     const cat = n.spr.startsWith('cat');
-    const bw = (cat ? 10 : 14) * hs, bh = 6 * hs;
-    if (!n.wander && !n.route && !n.clip) blocks.push({ x: n.x - bw / 2, y: n.y - 4 * hs, w: bw, h: bh, npc: n });
+    // only the feet block, and cats never do: narrow sidewalks stay passable
+    const bw = 9 * hs, bh = 3 * hs;
+    if (!cat && !n.wander && !n.route && !n.clip) blocks.push({ x: n.x - bw / 2, y: n.y - 2 * hs, w: bw, h: bh, npc: n });
     if (n.talk === false) continue;
     const it = { id: 'npc', npc: n, icon: '…', face: 1 };
     n.it = it;
