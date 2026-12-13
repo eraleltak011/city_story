@@ -232,8 +232,9 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (G.mode === 'overlay' && G.overlay) {
-    if (['Escape', 'KeyX'].includes(c)) { G.overlay.close(); e.preventDefault(); }
-    else if (G.overlay.key) G.overlay.key(c, e);
+    // a panel may use Esc itself first (the crate's big sleeve view closes before the crate)
+    if (G.overlay.key && G.overlay.key(c, e) === true) { /* handled */ }
+    else if (['Escape', 'KeyX'].includes(c)) { G.overlay.close(); e.preventDefault(); }
     return;
   }
   if (G.mode === 'dialog' && Dlg.shown) {

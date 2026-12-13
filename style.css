@@ -124,12 +124,16 @@ body.helpOpen #hud .btns button.help { box-shadow: inset 0 -1px 0 #120a2a, inset
 #dialog .choices button.sel::before { content: '▶'; position: absolute; left: 8px; color: var(--pink); animation: nudge .5s steps(2) infinite; }
 /* portrait: painted faces from the asset pack, the speaker's sprite head, or an item */
 #dialog .face {
-  display: none; position: absolute; left: 12px; top: 14px; width: 64px; height: 64px; background: #1a1030;
+  display: none; position: absolute; left: 12px; top: 12px; width: 92px; height: 92px; background: #1a1030; overflow: hidden;
   box-shadow: 0 0 0 2px var(--ink), 0 0 0 3px #e9e2ff, 0 0 0 5px var(--ink);
 }
+/* painted faces are shown at the screen's own resolution; sprite heads and items stay pixel-crisp */
+#dialog .face img, #dialog .face canvas { display: block; width: 100%; height: 100%; }
+#dialog .face img[hidden], #dialog .face canvas[hidden] { display: none; }
+#dialog .face canvas { image-rendering: pixelated; }
 #dialog.hasface .face { display: block; }
-#dialog.hasface { padding-left: 92px; min-height: 104px; }
-#dialog.hasface .choices { margin-left: -76px; }
+#dialog.hasface { padding-left: 118px; min-height: 120px; }
+#dialog.hasface .choices { margin-left: -102px; }
 @keyframes bob { 50% { transform: translateY(3px); } }
 @keyframes nudge { 50% { transform: translateX(3px); } }
 
@@ -299,20 +303,44 @@ body.dbg #dbgPanel { bottom: calc(96px + var(--sab)); max-height: 46vh; overflow
 #crate .bins button { flex: none; font: inherit; font-size: 12px; color: #c8bff0; background: #241a4a; border: 0; padding: 6px 9px; min-height: 32px; white-space: nowrap; box-shadow: inset 0 -2px 0 #120a2a; }
 #crate .bins button.on { background: var(--yellow); color: #1a0a2a; }
 #crate .bins button.dim { opacity: .45; }
-#crate .stage { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 6px 0 14px; }
-#crate .stack { position: relative; width: min(60vw, 240px, 34vh); aspect-ratio: 1; touch-action: pan-y; }
-#crate .stack canvas { position: absolute; image-rendering: pixelated; }
-#crate .sleeve { inset: 0; width: 100%; height: 100%; box-shadow: 0 6px 14px rgba(0,0,0,.55), 0 0 0 1px #05040a; }
-#crate .b1 { width: 92%; height: 92%; left: 12%; top: -5%; filter: brightness(.55); }
-#crate .b2 { width: 84%; height: 84%; left: 22%; top: -9%; filter: brightness(.35); }
+#crate .stage { position: relative; display: flex; align-items: center; justify-content: center; flex: none; padding: 8px 0 18px; }
+/* the sleeve: the high-resolution picture fills it; painted sleeves are drawn at device pixels */
+#crate .stack { position: relative; width: min(76vw, 360px, 44vh); aspect-ratio: 1; margin-right: 10%; touch-action: pan-y; cursor: zoom-in; }
+#crate .jk { position: absolute; overflow: hidden; background: #120a2a; }
+#crate .jk img, #crate .jk canvas { display: block; width: 100%; height: 100%; -webkit-user-drag: none; user-select: none; }
+#crate .jk canvas.px { image-rendering: pixelated; }
+#crate .jk [hidden] { display: none; }
+#crate .jk.dark::after { content: ''; position: absolute; inset: 0; background: rgba(36,24,72,.93); }
+#crate .sleeve { inset: 0; z-index: 2; box-shadow: 0 10px 24px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.7); }
+#crate .b1 { width: 92%; height: 92%; left: 10%; top: -5%; filter: brightness(.5); }
+#crate .b2 { width: 84%; height: 84%; left: 19%; top: -9%; filter: brightness(.32); }
 #crate .sleeve.in-r { animation: flipR .22s ease-out; }
 #crate .sleeve.in-l { animation: flipL .22s ease-out; }
 @keyframes flipR { from { transform: translateX(24%) rotate(4deg); opacity: .3; } to { transform: none; opacity: 1; } }
 @keyframes flipL { from { transform: translateX(-24%) rotate(-4deg); opacity: .3; } to { transform: none; opacity: 1; } }
+/* the record itself, sliding out of the sleeve; its label turns while it plays */
+#crate .disc { position: absolute; z-index: 1; left: 4%; top: 4%; width: 92%; height: 92%; border-radius: 50%; transition: transform .5s cubic-bezier(.2,.8,.3,1);
+  background: repeating-radial-gradient(circle, #101016 0 2px, #1d1d26 2px 3px); box-shadow: 0 6px 14px rgba(0,0,0,.5), inset 0 0 0 2px #050508; }
+#crate .disc::before { content: ''; position: absolute; inset: 33%; border-radius: 50%;
+  background: radial-gradient(circle, #0c0818 0 7%, transparent 8%), conic-gradient(from 0deg, var(--pink) 0 50%, #ffd36a 50% 75%, var(--pink) 75%); }
+#crate .disc::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(125deg, transparent 35%, rgba(255,255,255,.10) 45%, transparent 55%); }
+#crate .disc.out { transform: translateX(13%); }
+#crate .disc.out.spin { transform: translateX(24%); }
+#crate .disc.spin::before { animation: spin 1.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* the big view */
+#crate .zoom { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(8,5,18,.97); touch-action: pan-y; cursor: zoom-out; }
+#crate .zoom[hidden] { display: none; }
+#crate .zoom .big { position: relative; width: min(94%, 512px, 72vh); aspect-ratio: 1; box-shadow: 0 14px 40px rgba(0,0,0,.7); }
+#crate .zoom .zt { margin: 0; padding: 0 12px; text-align: center; font-size: 14px; color: var(--paper); letter-spacing: .04em; }
+#crate .zoom .zh { margin: 0; font-size: 11px; color: #8a80b8; }
 #crate .tag { position: absolute; right: -6px; top: -6px; font-style: normal; font-size: 11px; padding: 2px 6px; background: var(--pink); color: #fff; display: none; }
 #crate .tag.on { display: block; }
-#crate .flip { font: inherit; font-size: 18px; width: 44px; height: 64px; color: var(--cyan); background: transparent; border: 0; }
-#crate .count { position: absolute; bottom: -4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #a99fd0; }
+#crate .flip { position: absolute; top: 50%; z-index: 3; transform: translateY(-60%); font: inherit; font-size: 18px; width: 40px; height: 72px; color: var(--cyan); background: rgba(12,8,24,.55); border: 0; }
+#crate .flip.prev { left: -6px; }
+#crate .flip.next { right: -6px; }
+#crate .count { position: absolute; bottom: -2px; left: 0; right: 0; text-align: center; font-size: 11px; color: #a99fd0; }
 #crate .meta { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 #crate .title { margin: 0; font-size: 16px; font-weight: normal; color: var(--cyan); letter-spacing: .04em; }
 #crate .by { margin: 2px 0 4px; font-size: 11px; color: var(--yellow); }

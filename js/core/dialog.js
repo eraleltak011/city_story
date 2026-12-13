@@ -14,6 +14,9 @@ const Dlg = {
       this.res = res;
       this.name = name || '';
       this.opts = opts || null;
+      // the faces this talk will want: fetch them while the box opens
+      if (!this.warmed) { this.warmed = true; HiRes.warm('face', Object.values(MOODS)); }
+      if (NAME_PORTRAIT[this.name]) HiRes.warm('face', [NAME_PORTRAIT[this.name]]);
       this.el.hidden = false;
       document.body.classList.add('talking');
       this.nextPage();

@@ -5,9 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
 const crc32 = (buf) => { let c = -1; for (const b of buf) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
 
-/** -> { w, h, data: Uint8Array RGBA } */
+/** A file path or the bytes of a PNG -> { w, h, data: Uint8Array RGBA } */
 export function readPng(path) {
-  const b = readFileSync(path);
+  const b = Buffer.isBuffer(path) ? path : readFileSync(path);
   let p = 8, w = 0, h = 0, type = 0, depth = 0;
   const idat = [];
   while (p < b.length) {
@@ -16,7 +16,7 @@ export function readPng(path) {
     if (t === 'IDAT') idat.push(d);
     p += 12 + len;
   }
-  if (depth !== 8 || (type !== 6 && type !== 2)) throw new Error(`unsupported PNG ${path} (type ${type}, depth ${depth})`);
+  if (depth !== 8 || (type !== 6 && type !== 2)) throw new Error(`unsupported PNG ${Buffer.isBuffer(path) ? '(bytes)' : path} (type ${type}, depth ${depth})`);
   const bpp = type === 6 ? 4 : 3, stride = w * bpp;
   const raw = inflateSync(Buffer.concat(idat));
   const px = new Uint8Array(stride * h);
@@ -38,15 +38,42 @@ export function readPng(path) {
   return { w, h, data };
 }
 
+/**
+ * Write 8-bit RGBA, or RGB when every pixel is opaque, choosing the PNG row
+ * filter per line (the usual "minimum sum of absolute differences" pick), so
+ * detailed artwork stays lossless without being needlessly large.
+ */
 export function writePng(path, { w, h, data }) {
-  const raw = Buffer.alloc((w * 4 + 1) * h);
-  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; Buffer.from(data.buffer, data.byteOffset + y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1); }
+  let opaque = true;
+  for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) { opaque = false; break; }
+  const bpp = opaque ? 3 : 4, stride = w * bpp;
+  const px = new Uint8Array(stride * h);
+  for (let i = 0, j = 0; i < w * h; i++) { px[j++] = data[i * 4]; px[j++] = data[i * 4 + 1]; px[j++] = data[i * 4 + 2]; if (!opaque) px[j++] = data[i * 4 + 3]; }
+  const raw = Buffer.alloc((stride + 1) * h), line = new Uint8Array(stride);
+  for (let y = 0; y < h; y++) {
+    const row = y * stride, prev = row - stride;
+    let best = 0, bestSum = Infinity, bestLine = null;
+    for (let f = 0; f < 5; f++) {
+      let sum = 0;
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? px[row + x - bpp] : 0, up = y ? px[prev + x] : 0, c = x >= bpp && y ? px[prev + x - bpp] : 0;
+        let p = 0;
+        if (f === 1) p = a; else if (f === 2) p = up; else if (f === 3) p = (a + up) >> 1;
+        else if (f === 4) { const q = a + up - c, pa = Math.abs(q - a), pb = Math.abs(q - up), pc = Math.abs(q - c); p = pa <= pb && pa <= pc ? a : pb <= pc ? up : c; }
+        const v = (px[row + x] - p) & 255;
+        line[x] = v; sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < bestSum) { bestSum = sum; best = f; bestLine = line.slice(); }
+    }
+    raw[y * (stride + 1)] = best;
+    Buffer.from(bestLine.buffer).copy(raw, y * (stride + 1) + 1);
+  }
   const chunk = (t, d) => {
     const head = Buffer.alloc(8); head.writeUInt32BE(d.length, 0); head.write(t, 4, 'latin1');
     const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(t, 'latin1'), d])), 0);
     return Buffer.concat([head, d, crc]);
   };
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = opaque ? 2 : 6;
   writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]));
 }
 
