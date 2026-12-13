@@ -1426,7 +1426,8 @@ const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.ww > b[0] && pc.y < b[3] &&
 function drawActors() {
   const m = G.map;
   drawDust();
-  const actors = [{ y: G.hero.y, box: heroBoxW(), draw: drawHero }];
+  // a pose placed off the hero's spot (petting a cat) sorts by where it is drawn
+  const actors = [{ y: G.pose && G.pose.y != null ? G.pose.y : G.hero.y, box: heroBoxW(), draw: drawHero }];
   for (const c of G.cars) actors.push({ y: c.y, box: carBox(c), draw: () => drawCar(c) });
   for (const n of m.cast || []) actors.push({ y: n.cy, box: npcBox(n), draw: () => drawNpc(n) });
   const items = actors.slice();
@@ -1637,11 +1638,11 @@ function drawPost() {
   if (G.near && G.mode === 'play' && !G.near.npc) {
     const h = G.hero;
     const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm'];
-    const bmp = DOORS.includes(G.near.id) ? 'ic_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl';
-    const [, , bw, bh] = SPR_ATLAS[bmp];
+    const bmp = DOORS.includes(G.near.id) ? 'bb_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl';
+    const bc = sprCanvas(bmp), bw = bc.width, bh = bc.height;
     const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;
     const hop = Math.round(Math.abs(Math.sin(t * 6)) * 2);
-    ctx.drawImage(sprCanvas(bmp), wsx(h.x) - (bw >> 1), wsy(h.y) - HERO.FY - bh - 1 - hop + pop);
+    ctx.drawImage(bc, wsx(h.x) - (bw >> 1), wsy(h.y) - HERO.FY - bh - 1 - hop + pop);
   }
   // vignette
   ctx.drawImage(vignette, 0, 0);

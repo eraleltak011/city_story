@@ -195,7 +195,6 @@ function updateCast(dt) {
 
 /** One cast member, y-sorted with the hero and the foreground. */
 function drawNpc(n) {
-  if (G.pose && G.pose.hide === n) return;
   const fx = wsx(n.cx), fy = wsy(n.cy);
   const cat = n.spr.startsWith('cat');
   const flip = n.wander ? n.dir < 0 : !!n.flip;
@@ -226,11 +225,11 @@ function drawCastEmotes() {
   const m = G.map;
   if (!m.cast) return;
   for (const n of m.cast) {
-    if (G.pose && G.pose.hide === n) continue;
     let s = null, pop = 0;
+    const petting = G.pose && G.pose.npc === n; // no idle bubbles mid-conversation
     if (n.spr === 'cat_sleep') s = 'em_zzz';
     if (G.mode === 'play' && G.near && G.near.npc === n) s = 'em_dots';
-    else if (n.emote) { s = n.emote.s; pop = n.emote.t < 0.12 ? Math.round((1 - n.emote.t / 0.12) * 3) : 0; }
+    else if (n.emote && !petting) { s = n.emote.s; pop = n.emote.t < 0.12 ? Math.round((1 - n.emote.t / 0.12) * 3) : 0; }
     if (!s) continue;
     const top = wsy(n.cy) - (n.clip ? SPR_ATLAS[n.spr][5] : n.h);
     const hop = Math.round(Math.abs(Math.sin(G.t * (s === 'em_zzz' ? 2 : 6) + n.ph)) * 2);
@@ -375,7 +374,7 @@ function updateBagBtn() {
 const NPC_TALK = {
   async mike(n) {
     const hs = G.map.hs;
-    const pose = { spr: 'hp_pet', x: n.cx - 14 * hs, y: n.cy + 1 * hs, hide: n, npc: n };
+    const pose = { spr: 'hp_pet', x: n.cx - 19 * hs, y: n.cy + 1 * hs, npc: n };
     await withPose(pose, async () => {
       await say([bySky('アパートの軒下で、ミケが雨宿りしている。', 'アパートの前で、ミケが毛づくろいしている。', '日なたで、ミケがのびをしている。'), '（しゃがんで、そっと手をのばす）']);
       await say(['にゃあ。'], null, 'ミケ');
@@ -388,7 +387,9 @@ const NPC_TALK = {
   },
   async tora(n) {
     const hs = G.map.hs;
-    const pose = { spr: 'hp_pet', x: n.cx - 14 * hs, y: n.cy + 1 * hs, hide: n, npc: n };
+    // the tabby turns to face the hero and gets a pat on the head
+    n.dir = -1; n.moving = false;
+    const pose = { spr: 'hp_pet', x: n.cx - 29 * hs, y: n.cy + 1 * hs, npc: n };
     await withPose(pose, async () => {
       await say(['茶トラのノラねこ。この通りのパトロール中らしい。', hasItem('treats') ? 'おやつの匂いに気づいて、すり寄ってきた！' : '……なでさせてくれた。ちょっとだけ。']);
     });
@@ -467,8 +468,40 @@ async function talkNpc(it) {
 }
 
 // ================================================================ boot
+/** Fix-ups on atlas sprites that are easier done here than in the builder. */
+function patchSprites() {
+  // hp_pet comes with a small cat of its own at the right; the game draws the
+  // real cat (at its own size) under the hand instead, so carve that one out.
+  const pet = sprCanvas('hp_pet'), pg = pet.getContext('2d');
+  pg.clearRect(28, 29, 99, 2); // beside the fingertips
+  pg.clearRect(27, 31, 99, 2);
+  pg.clearRect(21, 33, 99, 99); // the cat's body, right of the knees
+  // door hint: the pack's speech bubble with a small door + arrow in it, so it
+  // reads as UI rather than as one more door painted on the building
+  const src = sprCanvas('em_excl');
+  const c = mk(src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  const wi = (6 * c.width + 4) * 4, W = [px[wi], px[wi + 1], px[wi + 2]];
+  for (let y = 2; y <= 11; y++) for (let x = 7; x <= 12; x++) {
+    const i = (y * c.width + x) * 4;
+    px[i] = W[0]; px[i + 1] = W[1]; px[i + 2] = W[2]; px[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  const R = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  R('#3a2418', 4, 3, 5, 8); // frame
+  R('#b0703c', 5, 4, 3, 6); // door
+  R('#d0925a', 5, 4, 3, 1); // top light
+  R('#ffd34a', 7, 7, 1, 1); // knob
+  R('#2fb8c8', 10, 7, 4, 1); // arrow: shaft + triangular head
+  R('#2fb8c8', 12, 5, 1, 5);
+  R('#2fb8c8', 13, 6, 1, 3);
+  SPR_CACHE.set('bb_door', c);
+}
+
 function initCast(img) {
   sprImg = img;
+  patchSprites();
   // music notes from the pack replace the procedural ones
   NOTE_SPRITES.length = 0;
   for (let i = 0; i < 4; i++) NOTE_SPRITES.push(sprCanvas(`fx_note${i}`));
