@@ -14,11 +14,12 @@
 <p>Builds the virtual-resolution assets from the original pictures (each map's <code>src</code>)
 (maps, the hero from <code>assets/hero_sheet.png</code>, the foreground atlas). Serve the project over http
 (pixel reads are blocked on file://), open this page, then download every file below into the
-paths shown. Re-run whenever <code>js/data.js</code> foreground pieces change.</p>
+paths shown. Re-run whenever a map's foreground pieces (<code>fg</code> in <code>js/content/maps/*.js</code>) change.</p>
 <div id="links"></div>
 <pre id="log"></pre>
 <div id="view"></div>
-<script src="../js/data.js"></script>
+<script src="../js/core/registry.js"></script>
+<script src="../js/content/manifest.js"></script>
 <script>
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
@@ -228,6 +229,7 @@ function heroFromCutout(img) {
 
 // ------------------------------------------------------------------ run
 (async () => {
+  await loadContent('../');   // the same content files as the game (js/content/manifest.js)
   const maps = Object.values(MAPS);
   const srcs = await Promise.all(maps.map((m) => loadImg('../' + m.src)));
   const atlasJs = {};

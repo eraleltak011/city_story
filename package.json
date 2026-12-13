@@ -1,0 +1,8 @@
+{
+  "name": "city-fm-80-5",
+  "private": true,
+  "description": "CITY FM 80.5: MIDNIGHT WALK — a pixel city walk with a radio",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

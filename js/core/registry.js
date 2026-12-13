@@ -1,0 +1,65 @@
+// =============================================================
+//  Content registry
+//  The engine never names a map, a shop or a person. Content files
+//  (js/content/**, listed in js/content/manifest.js) register what
+//  they add here, and the engine looks things up by id.
+//  See docs/CONTENT_GUIDE.md.
+// =============================================================
+const MAPS = {};        // map id -> map
+const ALL_MAPS = [];    // in registration order (tools build pictures in this order)
+const ACTIONS = {};     // interactable id -> async (it) => {...}
+const NPC_TALK = {};    // npc id (or its `talk`) -> async (n) => {...}
+const ITEMS = {};       // item id -> { name, desc }      (js/content/items.js)
+const ITEM_ORDER = [];  // bag order
+const ITEM_ICON = {};   // item id -> sprite name
+const RECORDS = {};     // record sleeve id -> { name, desc }
+const REC_ORDER = [];
+
+const Content = {
+  finalized: false,
+  /** A map: see js/content/maps/*.js. Returns the map so the file can add to it. */
+  map(m) {
+    if (MAPS[m.id]) throw new Error(`map "${m.id}" is registered twice`);
+    MAPS[m.id] = m;
+    ALL_MAPS.push(m);
+    return m;
+  },
+  /** What happens when the hero checks something. */
+  actions(o) { Content.merge(ACTIONS, o, 'action'); },
+  /** Conversations with people. */
+  talk(o) { Content.merge(NPC_TALK, o, 'talk'); },
+  merge(dst, o, kind) {
+    for (const k of Object.keys(o)) {
+      if (k in dst) throw new Error(`${kind} "${k}" is defined twice`);
+      dst[k] = o[k];
+    }
+  },
+  /**
+   * Once every content file is in: convert display units to picture pixels and
+   * fill in defaults. Runs once; the tools and the tests call it too.
+   */
+  finalize() {
+    if (Content.finalized) return;
+    Content.finalized = true;
+    for (const m of ALL_MAPS) {
+      // world coordinates stay in the original picture's pixels (1752 x 2336 unless the map says)
+      m.w = m.w || 1752; m.h = m.h || 2336;
+      m.hs = m.heroH / 52;   // source px per hero art px: needed before a map is ever shown (seam spawns)
+      m.triggers = m.triggers || [];
+      m.interact = m.interact || [];
+      m.blocks = m.blocks || [];
+      m.npcs = (m.npcs || []).map((n) => ({ ...n, x: n.x * S, y: n.y * S, wander: n.wander && n.wander.map((v) => v * S), clip: n.clip && n.clip * S, talkAt: n.talkAt && [n.talkAt[0] * S, n.talkAt[1] * S, n.talkAt[2]], route: n.route && n.route.map(([x, y]) => [x * S, y * S]) }));
+      if (m.rows) m.rows = m.rows.map((v) => v * S);
+      for (const t of m.triggers) if (!t.spawn) { t.spawn = ENTRY; t.face = 1; }   // into a shop
+      m.walk = m.walk.map((a) => (Array.isArray(a) ? R(a) : a));
+      m.interact = m.interact.map((o) => ({ ...o }));
+      for (const it of m.interact) {
+        it.hit = R(it.hit);
+        it.zone = R(it.zone);
+        it.spot = P(...it.spot);
+        if (it.seat) it.seat = P(...it.seat);
+      }
+      for (const a of m.anims || []) { a.x *= S; a.y *= S; }
+    }
+  },
+};
