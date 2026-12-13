@@ -5,11 +5,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// CITY_ROOT: load the game from another checkout (tools comparing before / after)
+export const ROOT = process.env.CITY_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 /** Engine files with no DOM work at load time, in index.html order. */
-export const PURE = ['js/core/util.js', 'js/core/registry.js', 'js/systems/clock.js', 'js/systems/save.js', 'js/systems/life.js', 'js/systems/items.js', 'js/systems/music.js', 'js/systems/story.js', 'js/systems/radio.js', 'js/systems/arcade.js', 'js/systems/scenes.js', 'js/sprite_atlas.js', 'js/fg_atlas.js', 'js/core/collision.js'];
+export const PURE = ['js/core/util.js', 'js/core/registry.js', 'js/systems/clock.js', 'js/systems/save.js', 'js/systems/life.js', 'js/systems/items.js', 'js/systems/music.js', 'js/systems/story.js', 'js/systems/radio.js', 'js/systems/arcade.js', 'js/systems/scenes.js', 'js/sprite_atlas.js', 'js/fg_atlas.js', 'js/core/collision.js', 'js/core/space.js'];
 
 /**
  * A fresh world. `extra` are more engine files to load (pure ones);
