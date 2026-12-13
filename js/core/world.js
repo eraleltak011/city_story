@@ -5,6 +5,8 @@
 function setMap(id) {
   G.map = MAPS[id];
   applyScale();
+  fitView();
+  Visits.add(id);
   refreshCast(G.map);
   G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
   G.pose = null; G.dust = []; G.twinkles = [];
@@ -30,6 +32,8 @@ async function enterShop(id, lines) {
     await say([...(m.closedText ? [].concat(m.closedText()) : ['シャッターが下りている。']), `札には「営業時間 ${Hours.label(m)}」。`]);
     return;
   }
+  // the first time, a look at the door and a choice; after that, straight in
+  if (Visits.has(id) || Guide.auto) { goTo(id, m.start, 1); return; }
   const c = await say(lines, ['入る', 'やめる']);
   if (c === 0) goTo(id, m.start, 1);
 }
@@ -81,7 +85,12 @@ function mapTitle(m) {
   return `${m.title} ― ${h < 12 ? 'AM' : 'PM'} ${h % 12 || 12}:${mm}`;
 }
 
-async function goTo(to, spawn, face) {
+/**
+ * Go to another map. how.seam: walking off the end of a street onto the next
+ * one: a quick blink, no door sound, and the stick stays in your hand.
+ * A map that is already loaded (any shop you have been in) opens quickly too.
+ */
+async function goTo(to, spawn, face, how = {}) {
   if (G.mode === 'transition' || G.doorWait) return false;
   // the town is repainting for a new time of day: go through right after it
   if (G.skyBusy) {
@@ -91,14 +100,17 @@ async function goTo(to, spawn, face) {
     if (G.mode === 'transition') return false;
   }
   const back = G.mode;
+  const seam = !!how.seam, quick = seam || MapLoader.ready(to);
   G.mode = 'transition';
-  G.path = null; G.marker = null; G.pendingAct = null; endJoy();
-  audio.door();
-  $('#fade').classList.add('on');
-  const [ok] = await Promise.all([MapLoader.load(to).then(() => true, () => false), wait(520)]);
+  G.path = null; G.marker = null; G.pendingAct = null;
+  if (!seam) { endJoy(); audio.door(); }
+  const fade = $('#fade');
+  fade.classList.toggle('quick', quick);
+  fade.classList.add('on');
+  const [ok] = await Promise.all([MapLoader.load(to).then(() => true, () => false), wait(seam ? 130 : quick ? 210 : 520)]);
   if (!ok) {
     // the picture would not load: stay here, and let the door be tried again
-    $('#fade').classList.remove('on');
+    fade.classList.remove('on');
     G.armed = false;
     G.doorCool = G.t + 2;
     G.mode = back === 'transition' ? 'play' : back;
@@ -112,11 +124,12 @@ async function goTo(to, spawn, face) {
   h.x = spawn.x; h.y = spawn.y; h.face = face; h.moving = false;
   G.armed = false;
   updateCamera(0, true);
-  await wait(120);
-  $('#fade').classList.remove('on');
-  await wait(380);
+  await wait(quick ? 30 : 120);
+  fade.classList.remove('on');
+  // you can move again while the picture is still coming up
+  await wait(seam ? 40 : quick ? 110 : 380);
   G.mode = 'play';
-  toast(mapTitle(MAPS[to]), 2000);
+  toast(mapTitle(MAPS[to]), seam ? 1400 : 2000);
   Bus.emit('mapEnter', G.map);
   Save.soon();
   return true;

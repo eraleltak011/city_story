@@ -8,7 +8,11 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 3);
   const DW = Math.round(CSSW * DPR), DH = Math.round(CSSH * DPR);
   canvas.width = DW; canvas.height = DH;
-  SC = Math.max(1, Math.round(DW / VIRTUAL_W));
+  // the camera setting stands back from the close view; on sharp (2x, 3x) screens
+  // the scale needn't be a whole number, so the step can be exactly what was asked
+  viewZoom = Settings.zoom(G.map ? G.map.outdoor : true);
+  const sc = DW / (VIRTUAL_W * viewZoom);
+  SC = viewZoom !== 1 && DPR >= 2 ? Math.max(1, sc) : Math.max(1, Math.round(sc));
   W = Math.ceil(DW / SC); H = Math.ceil(DH / SC);
   vc.width = W; vc.height = H;
   VPC = DPR / SC;
@@ -22,6 +26,12 @@ function resize() {
   initRain();
   if (G.map) applyScale();
   placeGhostPad();
+}
+
+let viewZoom = 1;
+/** After a map change: refit if this kind of place wants another camera distance. */
+function fitView() {
+  if (Settings.zoom(G.map.outdoor) !== viewZoom) resize();
 }
 
 function applyScale() {

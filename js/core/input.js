@@ -23,6 +23,7 @@ function placeGhostPad() {
   padEl.classList.toggle('ghost', G.mode === 'play');
 }
 function startJoy(rec) {
+  Guide.manual();
   G.joy = { id: rec.id, ox: rec.x0, oy: rec.y0, vx: 0, vy: 0, mag: 0 };
   rec.joy = true;
   G.path = null; G.marker = null; G.pendingAct = null;
@@ -42,12 +43,16 @@ function updateJoy(rec) {
     dx = rec.x - j.ox; dy = rec.y - j.oy; d = Math.hypot(dx, dy);
   }
   const mag = Math.min(1, d / R);
-  if (mag < 0.18) { j.mag = 0; j.vx = 0; j.vy = 0; }
+  if (mag < 0.15) { j.mag = 0; j.vx = 0; j.vy = 0; j.sx = null; j.sy = null; }
   else {
-    const a8 = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-    j.vx = Math.cos(a8); j.vy = Math.sin(a8);
+    // any direction, pulled gently onto the 8 main ones (straight streets stay straight);
+    // or the 8 alone if you prefer
+    const a = Math.atan2(dy, dx), a8 = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+    const snap = Settings.get('stick') === 'eight' || Math.abs(a - a8) < (11 * Math.PI) / 180;
+    j.vx = Math.cos(snap ? a8 : a); j.vy = Math.sin(snap ? a8 : a);
     j.mag = mag;
   }
+  padEl.classList.toggle('run', mag >= 0.86);
   const kd = Math.min(d, R);
   const kx = d ? (dx / d) * kd : 0, ky = d ? (dy / d) * kd : 0;
   knobEl.style.transform = `translate(${Math.round(kx / 4) * 4}px,${Math.round(ky / 4) * 4}px)`;
@@ -55,6 +60,7 @@ function updateJoy(rec) {
 function endJoy() {
   if (!G.joy) return;
   G.joy = null;
+  padEl.classList.remove('run');
   for (const r of ptrs.values()) r.joy = false;
   placeGhostPad();
 }
@@ -112,16 +118,34 @@ function onTap(cx, cy) {
   if (G.mode !== 'play') return;
   const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
-  const pad = 4 * m.hs;
-  for (const it of m.interact) {
-    const r = it.hit;
-    if (wx >= r.x - pad && wx <= r.x + r.w + pad && wy >= r.y - pad && wy <= r.y + r.h + pad) {
-      if (G.near === it) { interact(it); return; }
-      approach(it);
-      return;
-    }
+  Guide.manual();
+  const it = pickAt(m, wx, wy);
+  if (it) {
+    if (G.near === it) { interact(it); return; }
+    approach(it);
+    return;
   }
   walkTo(wx, wy, null);
+}
+/**
+ * The thing a tap means, when several overlap: one the finger is really on
+ * beats one it only grazes (the edge allowance); of those, the smaller one is
+ * the more particular (a jukebox in front of a wall), and people come first.
+ * A finger is wide: the allowance is ~a fingertip, not a few pixels.
+ */
+function pickAt(m, wx, wy) {
+  const pad = Math.max(4 * m.hs, (12 * VPC) / Z);
+  let best = null, bs = Infinity;
+  for (const it of m.interact) {
+    const r = it.hit;
+    const dx = Math.max(r.x - wx, 0, wx - (r.x + r.w)), dy = Math.max(r.y - wy, 0, wy - (r.y + r.h));
+    const out = Math.hypot(dx, dy);
+    if (out > pad) continue;
+    const area = Math.max(1, r.w * r.h) * (it.npc ? 0.35 : 1);
+    const score = (out > 0 ? 1e12 + out : 0) + area;
+    if (score < bs) { bs = score; best = it; }
+  }
+  return best;
 }
 /**
  * Walk up to something: of the places it can be used from, the one with the
@@ -222,6 +246,8 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
     if (c === 'KeyT') { cycleSky(); return; }
     if (c === 'KeyI') { toggleBag(); return; }
+    if (c === 'KeyQ') { if (G.overlay === TownMap) TownMap.close(); else TownMap.open(); return; }
+    if (c === 'KeyO') { if (G.overlay === Menu) Menu.close(); else Menu.open(); return; }
   }
   if (G.mode === 'bag') {
     if (['Escape', 'KeyX', ...OK_KEYS].includes(c)) { toggleBag(false); e.preventDefault(); }
@@ -243,7 +269,7 @@ addEventListener('keydown', (e) => {
     const n = /^(Digit|Numpad)([1-9])$/.exec(c);
     if (n && +n[2] <= Dlg.choices.length) { Dlg.pick(+n[2] - 1); e.preventDefault(); return; }
   }
-  if (KEYMAP[c]) { G.keys[KEYMAP[c]] = true; e.preventDefault(); return; }
+  if (KEYMAP[c]) { G.keys[KEYMAP[c]] = true; if (G.mode === 'play') Guide.manual(); e.preventDefault(); return; }
   if (OK_KEYS.includes(c)) {
     if (!e.repeat) { actBtn.classList.add('pressed'); doAction(); }
     e.preventDefault();
@@ -268,17 +294,27 @@ addEventListener('blur', () => { G.keys = {}; });
 
 // HUD
 $('#hud').addEventListener('pointerdown', (e) => e.stopPropagation());
+// "すっきり" UI: the ▾ on the cassette shows the button row for a while
+let peekTimer = 0;
+$('#hud .peek').addEventListener('click', (e) => {
+  e.stopPropagation(); audio.click();
+  const on = document.body.classList.toggle('peek');
+  clearTimeout(peekTimer);
+  if (on) peekTimer = setTimeout(() => document.body.classList.remove('peek'), 6000);
+  resize();
+});
 $('#hud .btns').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
-  if (a === 'load') { fileInput.click(); return; }
   if (a === 'sky') { TimePanel.toggle(); return; }
   if (a === 'bag') { toggleBag(); return; }
-  if (a === 'help') {
+  if (a === 'map') { if (G.overlay === TownMap) TownMap.close(); else TownMap.open(); return; }
+  if (a === 'menu') {
     if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
-    toggleHelp(); return;
+    if (G.overlay === Menu) Menu.close(); else Menu.open();
+    return;
   }
   audio.init();
   if (a === 'play') audio.toggle();

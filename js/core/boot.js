@@ -64,6 +64,7 @@ function loop(now) {
     update(dt);
     render();
     drawHud(dt);
+    Guide.frame();
     G.errStreak = 0;
   } catch (err) {
     // never let one bad frame freeze the game, but never hide a broken one either

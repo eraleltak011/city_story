@@ -107,7 +107,7 @@ const TimePanel = {
       if (b.classList.contains('close')) { this.toggle(false); return; }
       if (b.dataset.w) Weather.set(b.dataset.w === 'auto' ? null : b.dataset.w);
       if (b.dataset.p) Clock.advanceTo(b.dataset.p);
-      if (b.dataset.s) Clock.speed = b.dataset.s;
+      if (b.dataset.s) { Clock.speed = b.dataset.s; Settings.v.clock = b.dataset.s; Settings.store(); }
       this.paint();
       Save.soon();
       if (b.dataset.w || b.dataset.p) { this.toggle(false); G.worldDirty = false; await applyWorld(); }

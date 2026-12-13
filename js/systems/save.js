@@ -89,7 +89,9 @@ Save.part('clock', {
   save: () => ({ min: Clock.min, speed: Clock.speed, override: Weather.override }),
   load: (d) => {
     Clock.min = d && typeof d.min === 'number' ? d.min : 60;
-    Clock.speed = d && Clock.SPEEDS[d.speed] != null ? d.speed : 'slow';
+    // a new game starts at the speed you last chose
+    const pref = typeof Settings !== 'undefined' && Settings.v.clock;
+    Clock.speed = d && Clock.SPEEDS[d.speed] != null ? d.speed : Clock.SPEEDS[pref] != null ? pref : 'slow';
     Weather.override = (d && d.override) || null;
   },
 });

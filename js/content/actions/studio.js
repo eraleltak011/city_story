@@ -30,7 +30,7 @@ Content.actions({
     await say(['収録ブース。', 'ガラスの向こうでマイクが3本、静かにこちらを向いている。']);
   },
   async apt() {
-    const c = await say(['アパートの玄関。'], ['部屋にもどる', 'やめる']);
+    const c = Guide.auto || Visits.has('home') ? 0 : await say(['アパートの玄関。'], ['部屋にもどる', 'やめる']);
     if (c === 0) goTo('home', MAPS.town.triggers[0].spawn, 1);
   },
   async busstop(it) {

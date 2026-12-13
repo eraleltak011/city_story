@@ -113,7 +113,12 @@ class AudioEngine {
     this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.smoothingTimeConstant = 0.6;
     this.analyser.minDecibels = -85; this.analyser.maxDecibels = -12;
     this.mvol = G(1);
-    this.music.connect(this.mfilt); this.mfilt.connect(this.analyser); this.analyser.connect(this.mvol); this.mvol.connect(this.master);
+    this.music.connect(this.mfilt); this.mfilt.connect(this.analyser); this.analyser.connect(this.mvol);
+    // your own levels (the settings): music, the sound of the town, effects, voices
+    const V = (k) => this.userGain(k);
+    this.uMusic = G(V('music')); this.mvol.connect(this.uMusic); this.uMusic.connect(this.master);
+    this.amb = G(V('amb')); this.amb.connect(this.master);
+    this.voice = G(0.6 * V('voice')); this.voice.connect(this.master);
     this.fd = new Uint8Array(this.analyser.frequencyBinCount);
 
     // noise
@@ -144,22 +149,33 @@ class AudioEngine {
     const es = G(0.28); this.epBus.connect(es); es.connect(this.verbIn);
 
     // sfx
-    this.sfx = G(0.6); this.sfx.connect(this.master);
+    this.sfx = G(0.6 * V('sfx')); this.sfx.connect(this.master);
 
     // rain: two noise layers
     const rs = ctx.createBufferSource(); rs.buffer = nb; rs.loop = true;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 420;
     this.rainLP = ctx.createBiquadFilter(); this.rainLP.type = 'lowpass'; this.rainLP.frequency.value = 900;
     this.rainGain = G(0);
-    rs.connect(hp); hp.connect(this.rainLP); this.rainLP.connect(this.rainGain); this.rainGain.connect(this.master);
+    rs.connect(hp); hp.connect(this.rainLP); this.rainLP.connect(this.rainGain); this.rainGain.connect(this.amb);
     rs.start();
     const rs2 = ctx.createBufferSource(); rs2.buffer = nb; rs2.loop = true; rs2.playbackRate.value = 0.5;
     const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 260;
     this.rumble = G(0);
-    rs2.connect(lp2); lp2.connect(this.rumble); this.rumble.connect(this.master);
+    rs2.connect(lp2); lp2.connect(this.rumble); this.rumble.connect(this.amb);
     rs2.start();
 
     this.timer = null;
+  }
+
+  /** A volume setting (0..1, 0.8 by default) as a gain: the default is the level the game was mixed at. */
+  userGain(k) { return (typeof Settings !== 'undefined' ? Settings.vol[k] : 0.8) * 1.25; }
+  applyVolumes() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, set = (node, v) => node && node.gain.setTargetAtTime(v, t, 0.05);
+    set(this.uMusic, this.userGain('music'));
+    set(this.amb, this.userGain('amb'));
+    set(this.sfx, 0.6 * this.userGain('sfx'));
+    set(this.voice, 0.6 * this.userGain('voice'));
   }
 
   impulse(sec, decay) {
@@ -523,20 +539,20 @@ class AudioEngine {
   }
 
   // ---------------------------------------------------- SFX
-  tone(type, f, t, dur, v, f2) {
+  tone(type, f, t, dur, v, f2, out) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t);
     if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(v, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(this.sfx);
+    o.connect(g); g.connect(out || this.sfx);
     o.start(t); o.stop(t + dur + 0.02);
     return g;
   }
   blip(pitch = 1) {
     if (!this.ctx) return;
-    this.tone('square', (760 + Math.random() * 90) * pitch, this.ctx.currentTime, 0.035, 0.045);
+    this.tone('square', (760 + Math.random() * 90) * pitch, this.ctx.currentTime, 0.035, 0.045, 0, this.voice);
   }
   select() {
     if (!this.ctx) return;

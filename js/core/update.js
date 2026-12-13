@@ -35,6 +35,23 @@ function setFace(vx, vy) {
 
 /** Walking speed in hero-heights/52 per second (Shift / a long joystick push go faster). */
 const HERO_SPEED = 84;
+/** Hero px walked per step of the walk cycle: the feet keep up with the ground at any speed. */
+const STRIDE = 8;
+/**
+ * How fast for a stick pushed this far (0..1): a gentle ramp from a slow
+ * stroll, a steady walk across most of the throw, a run at the very edge.
+ */
+function stickSpeed(mag) {
+  if (mag >= 0.86) return 1 + 0.4 * Math.min(1, (mag - 0.86) / 0.1);
+  const t = Math.max(0, Math.min(1, (mag - 0.15) / 0.55));
+  return 0.32 + 0.68 * t * t * (3 - 2 * t);
+}
+/** A long walk to somewhere picks up its pace; the last few steps slow back to a walk. */
+function pathPace(m, h) {
+  const e = G.path[G.path.length - 1];
+  const d = Math.hypot(e.x - h.x, e.y - h.y) / m.hs;
+  return d > 220 ? 1.3 : d > 120 ? 1 + (0.3 * (d - 120)) / 100 : 1;
+}
 
 function updateHero(dt) {
   const h = G.hero, m = G.map;
@@ -42,14 +59,22 @@ function updateHero(dt) {
   if (G.mode === 'play') {
     const kv = keyVec();
     const mf = mouseFollowVec();
-    const run = G.keys.shift ? 1.6 : 1;
+    const run = G.keys.shift ? 1.4 : 1;
     if (kv) { vx = kv.x; vy = kv.y; sf = run; if (G.path) { G.path = null; G.marker = null; G.pendingAct = null; } }
     else if (mf) { vx = mf.x; vy = mf.y; sf = mf.s * run; }
-    else if (G.joy && G.joy.mag > 0) { vx = G.joy.vx; vy = G.joy.vy; sf = 0.45 + 0.55 * Math.min(1, (G.joy.mag - 0.18) / 0.5); }
+    else if (G.joy && G.joy.mag > 0) {
+      // the direction eases after the thumb, so small wobbles don't make the hero zigzag
+      const j = G.joy, k = 1 - Math.exp(-dt * 22);
+      j.sx = j.sx == null ? j.vx : j.sx + (j.vx - j.sx) * k;
+      j.sy = j.sy == null ? j.vy : j.sy + (j.vy - j.sy) * k;
+      const n = Math.hypot(j.sx, j.sy) || 1;
+      vx = j.sx / n; vy = j.sy / n; sf = stickSpeed(j.mag);
+    }
     else if (G.path) {
       const wp = G.path[0];
       const dx = wp.x - h.x, dy = wp.y - h.y, d = Math.hypot(dx, dy);
-      const step = HERO_SPEED * m.hs * dt;
+      sf = pathPace(m, h);
+      const step = HERO_SPEED * m.hs * dt * sf * Settings.walkK(m.outdoor);
       if (d <= step) {
         tryMove(dx, dy);
         // only a waypoint the hero really reached is used up; one behind a
@@ -60,7 +85,7 @@ function updateHero(dt) {
           if (!G.path.length) arrive();
           h.moving = true;
           setFace(dx, dy);
-          animate(dt, 1);
+          animate(d / m.hs);
           return;
         }
         G.stuck += dt;
@@ -72,7 +97,7 @@ function updateHero(dt) {
     }
   }
   if (vx || vy) {
-    const spd = HERO_SPEED * m.hs * sf;
+    const spd = HERO_SPEED * m.hs * sf * Settings.walkK(m.outdoor);
     const ox = h.x, oy = h.y;
     tryMove(vx * spd * dt, vy * spd * dt);
     const prog = Math.hypot(h.x - ox, h.y - oy);
@@ -82,7 +107,8 @@ function updateHero(dt) {
       if (G.stuck > 0.35) replanOrStop();
     }
     h.moving = prog > 0.01;
-    animate(dt, h.moving ? sf : 0);
+    G.pace = sf;
+    animate(h.moving ? prog / m.hs : 0);
   } else {
     h.moving = false;
     h.anim = 0; h.frame = 0;
@@ -106,10 +132,11 @@ function replanOrStop() {
   if (it && inZone(it, h.x, h.y)) { interact(it); return; }
   if (goal) cantReach(goal.x, goal.y);
 }
-function animate(dt, sf) {
+/** Step the walk cycle by the distance really walked (hero px), so feet and footsteps match the speed. */
+function animate(dist) {
   const h = G.hero;
-  if (!sf) { h.frame = 0; return; }
-  h.anim += dt * 10.5 * (0.6 + 0.4 * sf);
+  if (!dist) { h.frame = 0; return; }
+  h.anim += dist / STRIDE;
   const f = Math.floor(h.anim) % 4;
   if (f !== h.frame) {
     h.frame = f;
@@ -149,6 +176,17 @@ function chaseNpc(dt) {
   if (Math.hypot(e.x - it.spot.x, e.y - it.spot.y) > 10 * G.map.hs) walkTo(it.spot.x, it.spot.y, it, true);
 }
 
+/** What the action button will do here, in a word. */
+const VERBS = {
+  exit: '外へ', door: '外へ', apt: '帰る', roofDoor: '中へ', roofStairs: '屋上へ', roofGate: '通る',
+  records: '入る', cafe: '入る', diner: '入る', fm: '入る', gamecenter: '入る', sento: '入る', laundry: '入る', ramen: '入る', konbini: '入る',
+  bench: '座る', lbench: '座る', deckchair: '座る', sofa: '座る', stSofa: '座る', dinerSeat: '座る', booth: '座る', ramenTable: '座る',
+  recBin: '掘る', recListen: '試聴', recCounter: '話す', master: '注文', dinerCounter: '注文', ramenEat: '注文', kioskBay: '買う', kioskEast: '買う', vending: '買う',
+  jukebox: '選曲', cafeTT: '選曲', smalltt: '選曲', dj: '選曲', boombox: '選曲', phone: '電話', bed: '寝る', bath: '入浴', milk: '飲む',
+  scope: 'のぞく', tower: 'のぞく', arcadeGame: '遊ぶ', racing: '遊ぶ', claw: '遊ぶ', gacha: '回す', rhythm: '遊ぶ',
+};
+const verbFor = (it) => VERBS[it.id] || (it.npc ? '話す' : it.seat ? '座る' : 'しらべる');
+
 function updateNear(dt) {
   const m = G.map, h = G.hero;
   let best = null, bd = 1e9;
@@ -166,6 +204,9 @@ function updateNear(dt) {
     actBtn.classList.toggle('near', !!best);
     actBtn.classList.toggle('music', !!best && best.icon === '♪');
     actBtn.querySelector('.ico').textContent = best ? best.icon : '!';
+    const verb = best ? verbFor(best) : 'CHECK';
+    actBtn.querySelector('.lbl').textContent = verb;
+    actBtn.setAttribute('aria-label', best ? verb : '調べる');
     if (best) audio.tone && audio.ctx && audio.tone('square', 1320, audio.ctx.currentTime, 0.04, 0.025);
   }
   G.bubbleT += dt;
@@ -189,7 +230,7 @@ function crossSeam(m, side) {
   const to = MAPS[m.edges[side]], h = G.hero;
   const y = seamY(h.y, m.rows, to.rows);
   const x = side === 'left' ? to.w - 34 * S : 34 * S;
-  goTo(to.id, freeSpotNear(to, x, y, side === 'left' ? -1 : 1), side === 'left' ? 2 : 3);
+  goTo(to.id, freeSpotNear(to, x, y, side === 'left' ? -1 : 1), side === 'left' ? 2 : 3, { seam: true });
 }
 
 function updateCamera(dt, snap) {
