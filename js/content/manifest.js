@@ -45,6 +45,8 @@ const CONTENT_FILES = [
   // people
   'content/people/talk.js',
   'content/people/residents.js',
+  'content/radio/station.js',
+  'content/stories/nami.js',
 ];
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */

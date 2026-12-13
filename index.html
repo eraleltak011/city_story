@@ -52,7 +52,7 @@
   <div id="hud" class="ui">
     <div class="deck">
       <canvas id="tape" width="48" height="30" title="next track"></canvas>
-      <div class="info">
+      <div class="info" role="button" aria-label="ラジオ：いまの番組と最近の放送" tabindex="0">
         <div class="station"><span class="onair">●</span>CITY FM 80.5<span class="np">NOW PLAYING</span></div>
         <div class="marquee"><span id="songTitle">— STAND BY —</span></div>
       </div>
@@ -107,6 +107,8 @@
 <script src="js/systems/save.js" defer></script>
 <script src="js/systems/life.js" defer></script>
 <script src="js/systems/music.js" defer></script>
+<script src="js/systems/story.js" defer></script>
+<script src="js/systems/radio.js" defer></script>
 <script src="js/core/gfx.js" defer></script>
 <script src="js/fg_atlas.js" defer></script>
 <script src="js/sprite_atlas.js" defer></script>

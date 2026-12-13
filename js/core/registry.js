@@ -16,6 +16,10 @@ const RECORDS = {};     // record sleeve id -> { name, desc }
 const REC_ORDER = [];
 const ARTISTS = {};     // artist id -> { name, kana, from, story }
 const LABELS = {};      // label id -> { name, city }
+const TOPICS = [];      // things people bring up when the time is right (js/systems/story.js)
+const NEWS = [];        // dated town news for the radio
+const PROGRAMS = [];    // radio shows by time of day
+const RADIO_BITS = [];  // things the radio says when their moment comes
 const RESIDENTS = {};   // person id -> { name, age, job, ..., schedule }  (js/content/people/*.js)
 
 const Content = {
@@ -47,6 +51,18 @@ const Content = {
     REC_ORDER.push(r.id);
     return r;
   },
+  /**
+   * Something a person brings up once its moment comes (a story beat, a date):
+   * { id, who (npc id or action name), when(): bool, once = true, async run(n) }.
+   * The first ready topic replaces their usual talk.
+   */
+  topic(t) { if (TOPICS.some((x) => x.id === t.id)) throw new Error(`topic "${t.id}" is defined twice`); TOPICS.push({ once: true, ...t }); return t; },
+  /** Town news for the radio: { day?: game day, dow?: [0..6], when?(), text }. */
+  news(n) { NEWS.push(n); return n; },
+  /** A radio show: { id, name, dj, from: 'HH:MM', to: 'HH:MM', hello }. */
+  program(p) { PROGRAMS.push(p); return p; },
+  /** A radio moment: { id, when(): bool, text(): string, once = true, prio = 1 }. */
+  radio(b) { RADIO_BITS.push({ once: true, prio: 1, ...b }); return b; },
   /** Someone who lives here: a profile and a weekly schedule (see js/systems/life.js). */
   resident(r) {
     if (RESIDENTS[r.id]) throw new Error(`resident "${r.id}" is defined twice`);
@@ -86,6 +102,7 @@ const Content = {
       }
       for (const a of m.anims || []) { a.x *= S; a.y *= S; }
     }
+    for (const p of PROGRAMS) { p.from = hm(p.from); p.to = hm(p.to); }
     // schedules are written in display units and "HH:MM" like the maps
     for (const r of Object.values(RESIDENTS)) {
       r.schedule = r.schedule.map((s) => ({

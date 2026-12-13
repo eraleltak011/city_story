@@ -244,6 +244,8 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (a === 'prev') audio.prev();
   songToast();
 });
+// tap the station: what's on, what the DJ said lately
+$('#hud .info').addEventListener('click', (e) => { e.stopPropagation(); if (G.mode === 'play') { audio.click(); radioLog(); } });
 $('#tape').addEventListener('click', () => { audio.init(); audio.next(); toast(`♪ NOW PLAYING\n${audio.title}`, 1800); });
 const songTitleEl = $('#songTitle'), playBtn = $('#playBtn');
 audio.onChange = () => {

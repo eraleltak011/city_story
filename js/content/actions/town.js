@@ -20,8 +20,9 @@ Content.actions({
   },
   async phone() {
     audio.ring();
-    const c = await say(['赤い公衆電話。', '「CITY FM 80.5 リクエストダイヤル」のステッカーが貼ってある。'], ['リクエストする', 'やめる']);
-    if (c === 0) {
+    const c = await say(['赤い公衆電話。', '「CITY FM 80.5 リクエストダイヤル」のステッカーが貼ってある。'], ['自分のレコードからリクエスト', '番組の曲をリクエスト', 'やめる']);
+    if (c === 0) await requestRecord('phone');
+    else if (c === 1) {
       const ok = await chooseSong(['……プルルル、ガチャ。', '「はい、CITY FM 80.5！ 今夜のリクエストは？」'], 'DJ');
       if (ok) await say([`「リクエストありがとう！ それでは聴いてください、${audio.title}！」`], null, 'DJ');
     }

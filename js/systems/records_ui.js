@@ -44,9 +44,16 @@ const Crate = {
     if (c === 'ArrowRight' || c === 'KeyD') { this.flip(1); e.preventDefault(); }
   },
   /** Dig through a shop's bins. Resolves when the panel is closed. */
-  dig(shop = 'records') { return this.open({ mode: 'dig', shop, bin: 'all', tape: false }); },
+  dig(shop = 'records') { return this.open({ mode: 'dig', shop, bin: 'all', tape: false, pickLabel: null }); },
   /** Your shelf. opt.tape: you can put tracks on the mixtape here. */
-  shelf(opt = {}) { return this.open({ mode: 'shelf', bin: recs.size ? 'mine' : 'all', tape: !!opt.tape }); },
+  shelf(opt = {}) { return this.open({ mode: 'shelf', bin: recs.size ? 'mine' : 'all', tape: !!opt.tape, pickLabel: null }); },
+  /** Choose one of your tracks (a radio request). Resolves { rec, t } or null. */
+  async pick(label) {
+    this.picked = null;
+    await this.open({ mode: 'shelf', bin: 'mine', tape: false, pickLabel: label });
+    const p = this.picked; this.picked = null; this.pickLabel = null;
+    return p;
+  },
 
   open(o) {
     if (!this.el) this.init();
@@ -113,7 +120,7 @@ const Crate = {
       b.addEventListener('click', (e) => { e.stopPropagation(); audio.click(); this.bin = id; this.i = 0; this.paintBins(); this.load(); });
       nav.appendChild(b);
     }
-    this.el.querySelector('.where').textContent = this.mode === 'dig' ? `${MAPS[this.shop] ? mapTitle(MAPS[this.shop]).split(' ―')[0] : 'RECORDS'} ― ディグ` : this.tape ? 'レコード棚 ― テープをつくる' : 'レコード棚';
+    this.el.querySelector('.where').textContent = this.mode === 'dig' ? `${MAPS[this.shop] ? mapTitle(MAPS[this.shop]).split(' ―')[0] : 'RECORDS'} ― ディグ` : this.pickLabel ? `${this.pickLabel}：曲の 📮 を押す` : this.tape ? 'レコード棚 ― テープをつくる' : 'レコード棚';
   },
   load() { this.list = this.filter(); this.i = Math.min(this.i, Math.max(0, this.list.length - 1)); this.paint(); },
   flip(d) {
@@ -160,7 +167,8 @@ const Crate = {
     tag.className = `tag${tag.textContent ? ' on' : ''}`;
     el.querySelector('.title').textContent = known ? r.name : '？？？';
     el.querySelector('.by').textContent = known ? `${a.name} ・ ${r.year} ・ ${genreName(r.genre)} ・ ${lb.name}` : `${genreName(r.genre)} ・ まだ出会っていない盤`;
-    el.querySelector('.desc').textContent = known ? (hasRec(id) && r.story ? `${r.desc}　${r.story}` : r.desc) : r.how === 'shop' ? 'どこかのお店の箱に入っているかも。' : '街のどこかで、出会えるかもしれない。';
+    const note = hasRec(id) && r.note ? r.note() : '';
+    el.querySelector('.desc').textContent = known ? (hasRec(id) && r.story ? `${r.desc}　${r.story}${note ? `　${note}` : ''}` : r.desc) : r.how === 'shop' ? 'どこかのお店の箱に入っているかも。' : '街のどこかで、出会えるかもしれない。';
     if (known) {
       r.tracks.forEach((t, ti) => {
         const li = document.createElement('li');
@@ -169,6 +177,12 @@ const Crate = {
         li.classList.toggle('now', playingIt);
         if (hasRec(id) || ti === 0) li.addEventListener('click', (e) => { e.stopPropagation(); this.play(id, ti); });
         else li.classList.add('locked');
+        if (this.pickLabel && hasRec(id)) {
+          const b = document.createElement('button');
+          b.textContent = '📮'; b.title = this.pickLabel; b.className = 'pick';
+          b.addEventListener('click', (e) => { e.stopPropagation(); this.picked = { rec: id, t: ti }; audio.select(); this.close(); });
+          li.appendChild(b);
+        }
         if (this.tape && hasRec(id)) {
           const onTape = Music.mix.some((m) => m.rec === id && m.t === ti);
           const b = document.createElement('button');
