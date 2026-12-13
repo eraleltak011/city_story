@@ -195,7 +195,11 @@ async function talkNpc(it) {
   n.mem = People.meet(n.id);
   Bus.emit('talk', n);
   G.talkingTo = n;
-  try { if (fn) await fn(n); } finally { G.talkingTo = null; }
+  try {
+    // a story beat whose moment has come comes first
+    if (await Topics.play(n.id, n)) return;
+    if (fn) await fn(n);
+  } finally { G.talkingTo = null; }
 }
 
 // ---------------------------------------------------------------- comings and goings

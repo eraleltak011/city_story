@@ -5,7 +5,12 @@
 Content.actions({
   // ---- home
   async dj() {
-    await chooseSong(['DJデスク。ターンテーブルが2台、ミキサーのLEDが小さく光っている。', '今夜はどの盤をかけよう？']);
+    const c = await say(['DJデスク。ターンテーブルが2台、ミキサーのLEDが小さく光っている。', recs.size ? `棚には${recs.size}枚のレコード。` : '棚はまだからっぽ。'], ['レコードをかける', 'ミックステープをつくる', 'ラジオの曲をかける', 'やめる']);
+    if (c === 0) { if (recs.size) await Crate.shelf(); else await say(['まだ自分のレコードがない。', '海沿いのレコード屋で、なにか探してみよう。']); }
+    else if (c === 1) {
+      if (!recs.size) await say(['テープに入れる曲がない。……まずはレコードから。']);
+      else { await say(['ダブルカセットにテープをセットした。', `好きな曲を${Music.MIX_MAX}曲まで選んで、自分だけのテープをつくろう。`]); await Crate.shelf({ tape: true }); }
+    } else if (c === 2) await chooseSong(['今夜はどの曲をかけよう？']);
   },
   async smalltt() {
     await say(['古いポータブルプレーヤー。', '針が少しすり減っているけど、この音がいちばん落ち着く。']);
@@ -14,7 +19,10 @@ Content.actions({
     await say(['カセットテープの棚。', '手書きラベルの「MIDNIGHT MIX vol.3」……なつかしい。']);
   },
   async wagon() {
-    await say(['レコードワゴン。', '「CITY POP」と書かれたジャケットがぎっしり詰まっている。']);
+    if (!recs.size) { await say(['レコードワゴン。', '「CITY POP」と書かれた空の仕切り板だけが並んでいる。']); return; }
+    const fav = REC_ORDER.filter((id) => Music.fav.has(id));
+    await say(['レコードワゴン。', `買ってきたレコードが${recs.size}枚。${fav.length ? `いちばん手前は『${RECORDS[fav[0]].name}』。` : ''}`, '（図鑑は ITEM の「レコード」からも見られる）']);
+    await Crate.shelf();
   },
   async bed() {
     // sleeping moves the clock on: the town has moved on too when you wake

@@ -35,6 +35,7 @@ const Clock = {
   get tod() { return this.min - this.day * 1440; },       // minute of the day
   get hour() { return Math.floor(this.tod / 60); },
   get dow() { return (5 + this.day) % 7; },
+  dowOf(day) { return (((5 + day) % 7) + 7) % 7; },
   get phase() { return Clock.phaseAt(this.tod); },
   get phaseInfo() { return PHASES.find((p) => p.id === this.phase); },
   /** True in the daylight phases (the day pictures). */

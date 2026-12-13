@@ -10,6 +10,7 @@ const CONTENT_FILES = [
   'content/kit.js',
   // items and record sleeves
   'content/items.js',
+  'content/music/catalog.js',
   // maps: the four outdoor strips west to east, then home and the interiors
   'content/maps/town.js',
   'content/maps/bay.js',
@@ -44,6 +45,8 @@ const CONTENT_FILES = [
   // people
   'content/people/talk.js',
   'content/people/residents.js',
+  'content/radio/station.js',
+  'content/stories/nami.js',
 ];
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */

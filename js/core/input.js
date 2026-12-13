@@ -108,6 +108,7 @@ function onTap(cx, cy) {
   if (G.mode === 'chill') { exitChill(); return; }
   if (G.mode === 'bag') { toggleBag(false); return; }
   if (G.mode === 'panel') { TimePanel.toggle(false); return; }
+  if (G.mode === 'overlay') return;   // full panels (records, minigames) close with their own button
   if (G.mode !== 'play') return;
   const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
@@ -190,6 +191,11 @@ addEventListener('keydown', (e) => {
     if (['Escape', 'KeyX'].includes(c)) { TimePanel.toggle(false); e.preventDefault(); }
     return;
   }
+  if (G.mode === 'overlay' && G.overlay) {
+    if (['Escape', 'KeyX'].includes(c)) { G.overlay.close(); e.preventDefault(); }
+    else if (G.overlay.key) G.overlay.key(c, e);
+    return;
+  }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
     if (c === 'ArrowDown' || c === 'KeyS') { Dlg.setSel(Dlg.sel + 1); audio.click(); e.preventDefault(); return; }
@@ -238,10 +244,12 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (a === 'prev') audio.prev();
   songToast();
 });
+// tap the station: what's on, what the DJ said lately
+$('#hud .info').addEventListener('click', (e) => { e.stopPropagation(); if (G.mode === 'play') { audio.click(); radioLog(); } });
 $('#tape').addEventListener('click', () => { audio.init(); audio.next(); toast(`♪ NOW PLAYING\n${audio.title}`, 1800); });
 const songTitleEl = $('#songTitle'), playBtn = $('#playBtn');
 audio.onChange = () => {
-  songTitleEl.textContent = audio.playing ? `${audio.title}  ･･･  CITY FM 80.5  ･･･  ` : '— PAUSE —';
+  songTitleEl.textContent = audio.playing ? nowPlayingLine() : '— PAUSE —';
   playBtn.textContent = audio.playing ? '❚❚' : '▶';
 };
 

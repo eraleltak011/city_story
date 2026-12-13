@@ -15,13 +15,15 @@
   };
   /** Click through a dialog: pick the last choice (usually "やめる") unless told otherwise. */
   async function finishDialog(pickFirst, max = 40) {
-    for (let i = 0; i < max && __G.mode === 'dialog'; i++) {
-      if (Dlg.typing) Dlg.finish();
+    for (let i = 0; i < max && (__G.mode === 'dialog' || __G.mode === 'overlay'); i++) {
+      // full panels (record crate, minigames): look, then close
+      if (__G.mode === 'overlay') { if (__G.overlay) { __G.overlay.close(); SMOKE.overlays = (SMOKE.overlays || 0) + 1; } else __G.mode = 'play'; }
+      else if (Dlg.typing) Dlg.finish();
       else if (Dlg.shown) Dlg.pick(pickFirst ? 0 : Dlg.choices.length - 1);
       else Dlg.advance(false);
       await W(60);
     }
-    return __G.mode !== 'dialog';
+    return __G.mode !== 'dialog' && __G.mode !== 'overlay';
   }
   const settle = async () => { for (let i = 0; i < 80 && __G.mode === 'transition'; i++) await W(50); };
 
