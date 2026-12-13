@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>hero sheet builder</title>
+<style>
+  body { background: #333 repeating-conic-gradient(#3a3a3a 0 25%, #2c2c2c 0 50%) 0 0 / 16px 16px; color: #eee; font: 13px monospace; }
+  canvas { display: block; margin: 8px 0; max-width: 100%; }
+</style>
+</head>
+<body>
+<p>Cuts <code>assets/hero_4x4.png</code> into a transparent, full-detail 4x4 sheet
+(<code>assets/hero_sheet.png</code>). Serve over http (pixel reads are blocked on file://),
+open this page, then right-click the image below → Save as.</p>
+<div id="log"></div>
+<script>
+// Frame geometry in hero "art pixels"; one art pixel = 8 px of a 512px cell.
+const HERO = { W: 36, H: 56 };
+const SCALE = 0.75;              // output px per source px (6 px per art pixel)
+
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+function build(img) {
+  const cw = img.width / 4, ch = img.height / 4;
+  const f = cw / 512, D = 8 * f;
+  const X0 = Math.round(112 * f), Y0 = Math.round(40 * f);
+  const CW = Math.round(HERO.W * D), CH = Math.round(HERO.H * D);
+  const IW = img.width;
+  const src = mk(img.width, img.height);
+  const sg = src.getContext('2d', { willReadFrequently: true });
+  sg.drawImage(img, 0, 0);
+  const all = sg.getImageData(0, 0, img.width, img.height).data;
+
+  const bg = [0, 0, 0];
+  for (const [x, y] of [[2, 2], [IW - 3, 2], [2, img.height - 3], [IW - 3, img.height - 3]]) {
+    const i = (y * IW + x) * 4;
+    bg[0] += all[i] / 4; bg[1] += all[i + 1] / 4; bg[2] += all[i + 2] / 4;
+  }
+  const dist = (p) => Math.abs(all[p] - bg[0]) + Math.abs(all[p + 1] - bg[1]) + Math.abs(all[p + 2] - bg[2]);
+
+  const full = mk(CW * 4, CH * 4);
+  const fg = full.getContext('2d');
+  const out = fg.createImageData(full.width, full.height);
+  const mask = new Uint8Array(CW * CH);
+  const stack = new Int32Array(CW * CH);
+  const warn = [];
+
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const ox = Math.round(c * cw) + X0, oy = Math.round(r * ch) + Y0;
+      const pix = (i) => ((oy + ((i / CW) | 0)) * IW + ox + (i % CW)) * 4;
+      const bgLike = (i) => {
+        const p = pix(i);
+        const d = dist(p);
+        if (d < 46) return true;
+        const R = all[p], G = all[p + 1], B = all[p + 2];
+        const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+        return mx - mn < 34 && (R + G + B) / 3 > 168 && d < 150;   // baked soft drop shadow
+      };
+      mask.fill(0);
+      let sp = 0;
+      const push = (i) => { if (!mask[i] && bgLike(i)) { mask[i] = 1; stack[sp++] = i; } };
+      for (let x = 0; x < CW; x++) { push(x); push((CH - 1) * CW + x); }
+      for (let y = 0; y < CH; y++) { push(y * CW); push(y * CW + CW - 1); }
+      while (sp) {
+        const i = stack[--sp];
+        const x = i % CW, y = (i / CW) | 0;
+        if (x > 0) push(i - 1);
+        if (x < CW - 1) push(i + 1);
+        if (y > 0) push(i - CW);
+        if (y < CH - 1) push(i + CW);
+      }
+      // peel the light JPEG fringe that hugs the outline (two passes)
+      for (let pass = 0; pass < 2; pass++) {
+        const kill = [];
+        for (let i = 0; i < CW * CH; i++) {
+          if (mask[i]) continue;
+          const x = i % CW, y = (i / CW) | 0;
+          const edge = (x > 0 && mask[i - 1]) || (x < CW - 1 && mask[i + 1]) || (y > 0 && mask[i - CW]) || (y < CH - 1 && mask[i + CW]);
+          if (edge && dist(pix(i)) < 120) kill.push(i);
+        }
+        for (const i of kill) mask[i] = 1;
+      }
+      let touches = false;
+      for (let i = 0; i < CW * CH; i++) {
+        if (mask[i]) continue;
+        const x = i % CW, y = (i / CW) | 0;
+        if (x === 0 || y === 0 || x === CW - 1 || y === CH - 1) touches = true;
+        const p = pix(i);
+        const o = ((r * CH + y) * full.width + c * CW + x) * 4;
+        out.data[o] = all[p]; out.data[o + 1] = all[p + 1]; out.data[o + 2] = all[p + 2]; out.data[o + 3] = 255;
+      }
+      if (touches) warn.push(`frame r${r} c${c} touches the crop edge`);
+    }
+  }
+  fg.putImageData(out, 0, 0);
+
+  const res = mk(Math.round(full.width * SCALE), Math.round(full.height * SCALE));
+  const rg = res.getContext('2d');
+  rg.imageSmoothingEnabled = true; rg.imageSmoothingQuality = 'high';
+  rg.drawImage(full, 0, 0, res.width, res.height);
+  return { canvas: res, warn };
+}
+
+const img = new Image();
+img.onload = () => {
+  const { canvas, warn } = build(img);
+  document.body.appendChild(canvas);
+  const pic = new Image();
+  pic.src = canvas.toDataURL('image/png');
+  document.body.appendChild(pic);
+  document.getElementById('log').textContent = `${canvas.width}x${canvas.height}  ${warn.join(' / ') || 'ok'}`;
+  window.result = canvas;
+};
+img.src = '../assets/hero_4x4.png';
+</script>
+</body>
+</html>

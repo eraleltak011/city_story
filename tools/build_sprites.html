@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>sprite atlas builder (asset pack v2)</title>
+<style>
+  body { background: #333 repeating-conic-gradient(#3a3a3a 0 25%, #2c2c2c 0 50%) 0 0 / 16px 16px; color: #eee; font: 13px monospace; padding: 8px; }
+  canvas { image-rendering: pixelated; }
+  #view canvas { display: block; margin: 8px 0; }
+  .cell { display: inline-block; margin: 4px; text-align: center; vertical-align: bottom; }
+  a { color: #7fd; margin-right: 12px; }
+</style>
+</head>
+<body>
+<p>Cuts the asset-pack sheets in <code>assets/src/</code> into one sprite atlas at virtual-pixel scale
+(<code>assets/sprites_v2.png</code> + <code>js/sprite_atlas.js</code>). Serve the project over http, open this page,
+then save the files below into the paths shown. Re-run when the cell list below changes.</p>
+<div id="links"></div>
+<pre id="log"></pre>
+<div id="cells"></div>
+<div id="view"></div>
+<script>
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const OUT = {};
+const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+const toBlob = (c) => new Promise((r) => c.toBlob(r, 'image/png'));
+function addOut(path, blob) {
+  OUT[path] = blob;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = path.split('/').pop(); a.textContent = path;
+  document.getElementById('links').appendChild(a);
+}
+
+// Sheets are 2720 x 1530. Cell rects below were read off a 2576-wide preview,
+// so they are scaled by D on the way in.
+const D = 2720 / 2576;
+// Scales (virtual px per sheet px): characters match the 52 px hero.
+const K_CHAR = 0.0887, K_FX = 1 / 14, K_CAR = 0.169;
+
+// [name, sheet, x0, y0, x1, y1, scale, opts]
+//   opts.ax: anchor x (preview px) — default: middle of the feet
+//   opts.split: cut each blob separately (name0, name1, ...)
+//   opts.size: fixed output size (square icons / portraits), opts.opaque: keep background
+const CELLS = [
+  // ---- shop staff
+  ['st_records', 'npc_staff_8', 170, 70, 570, 680, K_CHAR, { ax: 320 }],
+  ['st_master', 'npc_staff_8', 820, 70, 1110, 680, K_CHAR, {}],
+  ['st_waitress', 'npc_staff_8', 1380, 70, 1780, 680, K_CHAR, { ax: 1610 }],
+  ['st_director', 'npc_staff_8', 2060, 80, 2400, 680, K_CHAR, { ax: 2260 }],
+  ['st_chef', 'npc_staff_8', 170, 770, 570, 1395, K_CHAR, { ax: 320 }],
+  ['st_clerk', 'npc_staff_8', 750, 780, 1110, 1395, K_CHAR, { ax: 965 }],
+  ['st_dj', 'npc_staff_8', 1430, 790, 1750, 1395, K_CHAR, { ax: 1610 }],
+  ['st_ad', 'npc_staff_8', 2030, 790, 2410, 1395, K_CHAR, { ax: 2255 }],
+  // ---- townsfolk + cats
+  ['tf_walkman', 'npc_townsfolk_cats_8', 170, 70, 490, 670, K_CHAR, { ax: 320 }],
+  ['tf_girl', 'npc_townsfolk_cats_8', 790, 70, 1150, 670, K_CHAR, { ax: 960 }],
+  ['tf_skater', 'npc_townsfolk_cats_8', 1460, 70, 1790, 670, K_CHAR, { ax: 1610 }],
+  ['tf_biker', 'npc_townsfolk_cats_8', 2110, 70, 2400, 670, K_CHAR, { ax: 2250 }],
+  ['tf_grandpa', 'npc_townsfolk_cats_8', 180, 790, 510, 1385, K_CHAR, { ax: 320 }],
+  ['cat_sit', 'npc_townsfolk_cats_8', 850, 1000, 1120, 1325, K_CHAR, {}],
+  ['cat_sleep', 'npc_townsfolk_cats_8', 1360, 1050, 1860, 1340, K_CHAR, {}],
+  ['cat_walk', 'npc_townsfolk_cats_8', 2070, 990, 2440, 1325, K_CHAR, {}],
+  // ---- hero action poses (anchor = her feet)
+  ['hp_drink', 'hero_actions_8', 160, 80, 440, 690, K_CHAR, { ax: 330 }],
+  ['hp_record', 'hero_actions_8', 1450, 80, 1740, 690, K_CHAR, { ax: 1600 }],
+  ['hp_umbrella', 'hero_actions_8', 2000, 60, 2490, 690, K_CHAR, { ax: 2250 }],
+  ['hp_pet', 'hero_actions_8', 130, 830, 570, 1360, K_CHAR, { ax: 270 }],
+  ['hp_jump', 'hero_actions_8', 770, 780, 1160, 1400, K_CHAR, { ax: 960, foot: 1370 }],
+  ['hp_wave', 'hero_actions_8', 1390, 780, 1770, 1395, K_CHAR, { ax: 1600 }],
+  ['hp_dj', 'hero_actions_8', 1990, 780, 2440, 1395, K_CHAR, { ax: 2330 }],
+  // ---- emote bubbles, icons, vfx
+  ['em_excl', 'vfx_emotes_icons', 150, 200, 415, 440, K_FX, {}],
+  ['em_q', 'vfx_emotes_icons', 555, 200, 815, 440, K_FX, {}],
+  ['em_note', 'vfx_emotes_icons', 955, 200, 1215, 440, K_FX, {}],
+  ['em_heart', 'vfx_emotes_icons', 1360, 200, 1620, 440, K_FX, {}],
+  ['em_zzz', 'vfx_emotes_icons', 1760, 200, 2020, 440, K_FX, {}],
+  ['em_spark', 'vfx_emotes_icons', 2160, 200, 2425, 440, K_FX, {}],
+  ['em_dots', 'vfx_emotes_icons', 2160, 605, 2425, 845, K_FX, {}],
+  ['ic_door', 'vfx_emotes_icons', 965, 600, 1220, 855, K_FX, {}],
+  ['fx_note', 'vfx_emotes_icons', 1005, 1000, 1265, 1265, K_FX, { split: 1 }],
+  ['fx_dust0', 'vfx_emotes_icons', 1370, 1130, 1500, 1220, K_FX, {}],
+  ['fx_dust1', 'vfx_emotes_icons', 1505, 1095, 1690, 1220, K_FX, {}],
+  ['fx_dust2', 'vfx_emotes_icons', 1695, 1060, 1890, 1220, K_FX, {}],
+  ['fx_spark', 'vfx_emotes_icons', 2170, 1005, 2420, 1260, K_FX, { split: 1 }],
+  // ---- cars (face right)
+  ['car_sedan', 'props_outdoor_vehicles', 100, 230, 735, 545, K_CAR, {}],
+  ['car_hatch', 'props_outdoor_vehicles', 790, 250, 1335, 545, K_CAR, {}],
+  ['car_taxi', 'props_outdoor_vehicles', 1385, 225, 2030, 545, K_CAR, {}],
+];
+// item icons: 4 x 4 grid inside wooden frames
+const ITEM_IDS = [
+  'vinyl', 'album', 'cassette', 'phones',
+  'icedcoffee', 'creamsoda', 'shake', 'burger',
+  'umbrella', 'photo', 'ticket', 'pass',
+  'keys', 'walkman', 'mic', 'treats',
+];
+const IX = [1330, 1630, 1930, 2230], IY = [110, 425, 745, 1065];
+ITEM_IDS.forEach((id, i) => {
+  const x = IX[i % 4], y = IY[(i / 4) | 0];
+  CELLS.push([`it_${id}`, 'ui_frames_items_16', x + 30, y + 30, x + 236, y + 248, 0, { size: 32, shadow: false }]);
+});
+// portraits: inside the frames, kept opaque
+const PORTRAITS = [['pt_hero_happy', 135, 150], ['pt_hero_wow', 735, 150], ['pt_hero_calm', 1330, 150], ['pt_hero_think', 1925, 150],
+  ['pt_owner', 135, 775], ['pt_master', 735, 775], ['pt_waitress', 1330, 775], ['pt_cat', 1925, 775]];
+for (const [n, x, y] of PORTRAITS) CELLS.push([n, 'portraits_8', x + 22, y + 26, x + 490, y + 494, 0, { size: 64, opaque: 1 }]);
+// ================================================================ asset pack v3 + v4
+// ---- 80s Tokyo townsfolk
+CELLS.push(
+  ['tk_clerk', 'npc_tokyo80s_8', 190, 80, 460, 670, K_CHAR, { ax: 320 }],
+  ['tk_grandma', 'npc_tokyo80s_8', 840, 90, 1090, 665, K_CHAR, { ax: 965 }],
+  ['tk_ramen', 'npc_tokyo80s_8', 1465, 80, 1750, 665, K_CHAR, { ax: 1610 }],
+  ['tk_bather', 'npc_tokyo80s_8', 2080, 75, 2395, 670, K_CHAR, { ax: 2255 }],
+  ['tk_yankee', 'npc_tokyo80s_8', 185, 770, 460, 1385, K_CHAR, { ax: 320 }],
+  ['tk_student', 'npc_tokyo80s_8', 815, 800, 1110, 1385, K_CHAR, { ax: 965 }],
+  ['tk_radio', 'npc_tokyo80s_8', 1455, 790, 1750, 1380, K_CHAR, { ax: 1610 }],
+  ['cat_kuro', 'npc_tokyo80s_8', 2100, 1080, 2395, 1380, K_CHAR, {}],
+);
+// ---- Kenji: 4 x 4 walk sheet (rows: down, up, left, right), 2048 px square
+{
+  const KX = [[120, 362], [600, 850], [1085, 1330], [1570, 1815]], KY = [[30, 462], [510, 945], [1000, 1428], [1480, 1918]];
+  ['d', 'u', 'l', 'r'].forEach((dir, r) => KX.forEach(([x0, x1], c) => CELLS.push([`kj_${dir}${c}`, 'npc_kenji_walk_4x4', x0, KY[r][0], x1, KY[r][1], 0.1226, { ax: (x0 + x1) / 2, D: 2048 / 1932 }])));
+}
+// ---- more hero poses
+CELLS.push(
+  ['hp_arcade', 'hero_actions_extra_8', 110, 95, 585, 675, K_CHAR, { ax: 235 }],
+  ['hp_bottle', 'hero_actions_extra_8', 810, 95, 1105, 665, K_CHAR, { ax: 965 }],
+  ['hp_ramen', 'hero_actions_extra_8', 1405, 100, 1795, 685, K_CHAR, { ax: 1590 }],
+  ['hp_scope', 'hero_actions_extra_8', 2055, 100, 2470, 675, K_CHAR, { ax: 2170 }],
+  ['hp_tape', 'hero_actions_extra_8', 135, 805, 555, 1410, K_CHAR, { ax: 260 }],
+  ['hp_talk', 'hero_actions_extra_8', 800, 795, 1175, 1380, K_CHAR, { ax: 965 }],
+  ['hp_blush', 'hero_actions_extra_8', 1470, 795, 1705, 1380, K_CHAR, { ax: 1610 }],
+  ['hp_phones', 'hero_actions_extra_8', 2100, 795, 2405, 1380, K_CHAR, { ax: 2255 }],
+);
+// ---- more portraits
+[['pt_hero_smug', 100, 145], ['pt_hero_sleepy', 717, 145], ['pt_hero_sparkle', 1334, 145], ['pt_hero_blush', 1951, 145],
+  ['pt_kenji', 100, 775], ['pt_grandma', 717, 775], ['pt_ramen', 1334, 775], ['pt_yankee', 1951, 775]]
+  .forEach(([n, x, y]) => CELLS.push([n, 'portraits_extra_8', x + 20, y + 20, x + 506, y + 506, 0, { size: 64, opaque: 1 }]));
+// ---- new items (v4 frames) + two cafe dishes (v3)
+{
+  const ids = ['coin', 'coffeemilk', 'basin', 'ramen', 'walkie', 'startape', 'duck', 'capsule', 'lockerkey', 'radio', 'cornsoup', 'tote'];
+  const FX = [1630, 1930, 2230], FY = [110, 425, 745, 1065];
+  ids.forEach((id, i) => { const x = FX[i % 3], y = FY[(i / 3) | 0]; CELLS.push([`it_${id}`, 'ui_cassette_hud_items_12', x + 30, y + 30, x + 236, y + 250, 0, { size: 32, shadow: false }]); });
+  CELLS.push(['it_hotcake', 'details_cafe_street_15', 1115, 155, 1460, 405, 0, { size: 32 }]);
+  CELLS.push(['it_napolitan', 'details_cafe_street_15', 1590, 170, 1960, 410, 0, { size: 32 }]);
+}
+// ---- place bubbles for the new shops
+[['bb_arcade', 100], ['bb_sento', 470], ['bb_ramen', 840], ['bb_tower', 1210]]
+  .forEach(([n, x]) => CELLS.push([n, 'ui_cassette_hud_items_12', x - 8, 1068, x + 303, 1350, K_FX, { shadow: false }]));
+// ---- record collection: 5 sleeves from v4, 10 from v3
+['rec_game', 'rec_sento', 'rec_tower', 'rec_ramen', 'rec_bay'].forEach((n, i) => CELLS.push([n, 'collection_vinyl_cassettes_15', [90, 580, 1070, 1560, 2050][i], 115, [525, 1015, 1505, 1995, 2485][i], 482, 0, { size: 32, shadow: false }]));
+{
+  const X = [[70, 520], [570, 1015], [1065, 1505], [1560, 2005], [2055, 2500]];
+  ['rec_sunset', 'rec_highway', 'rec_pool', 'rec_tower2', 'rec_coast', 'rec_tropical', 'rec_lady', 'rec_rain', 'rec_pier', 'rec_deck']
+    .forEach((n, i) => { const [x0, x1] = X[i % 5], y0 = i < 5 ? 100 : 545; CELLS.push([n, 'vinyl_sleeves_and_discs_15', x0, y0, x1, y0 + 362, 0, { size: 32, shadow: false }]); });
+}
+// ---- animated bits: steam (v4), ON AIR + level meter + coffee steam (v3)
+[[140, 1205, 275, 1420], [400, 1205, 580, 1420], [685, 1205, 895, 1420], [975, 1205, 1210, 1420]]
+  .forEach(([x0, y0, x1, y1], i) => CELLS.push([`fx_steam${i}`, 'animated_arcade_laundry_neon_vfx', x0, y0, x1, y1, 0.11, { shadow: false, tol: 7 }]));
+CELLS.push(['fx_onair0', 'animated_props_neon_eq', 135, 930, 462, 1105, K_FX, { shadow: false }]);
+CELLS.push(['fx_onair1', 'animated_props_neon_eq', 508, 930, 836, 1105, K_FX, { shadow: false }]);
+[[1355, 1595], [1640, 1875], [1920, 2160], [2205, 2445]].forEach(([x0, x1], i) => CELLS.push([`fx_eq${i}`, 'animated_props_neon_eq', x0, 1205, x1, 1372, K_FX, { shadow: false }]));
+[[150, 355], [435, 635], [715, 920], [995, 1200]].forEach(([x0, x1], i) => CELLS.push([`fx_cup${i}`, 'animated_props_neon_eq', x0, 1135, x1, 1365, K_FX, {}]));
+// ---- a kei truck for the street (faces left in the sheet)
+CELLS.push(['car_kei', 'props_ysort_12', 70, 95, 580, 450, K_CAR, { flip: 1 }]);
+
+// the neon window frame, at one art pixel per virtual pixel (used as a CSS border-image)
+CELLS.push(['ui_neon', 'ui_frames_items_16', 82, 104, 1250, 515, 1 / 7.05, { frame: 1, shadow: false }]);
+
+// ------------------------------------------------------------------ keying
+/**
+ * Flood the paper background in from the cell border. A pixel is background
+ * when it is close to the paper colour, or when it is a pale, colourless grey
+ * (the soft contact shadows under everything). The fill cannot cross the dark
+ * pixel-art outlines, so whites inside a sprite stay.
+ */
+function keyCell(img, x0, y0, w, h, P, o) {
+  const c = mk(w, h), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, x0, y0, w, h, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h), a = d.data, n = w * h;
+  const PL = 0.299 * P[0] + 0.587 * P[1] + 0.114 * P[2];
+  const tol = (o.tol || 20) ** 2;
+  // contact shadows only live in the band at the bottom of a cell
+  const shY = o.shadow === false ? h : Math.round(h * (1 - (o.shadow || 0.16)));
+  const isBg = (i) => {
+    const r = a[i * 4], gg = a[i * 4 + 1], b = a[i * 4 + 2];
+    const dr = r - P[0], dg = gg - P[1], db = b - P[2];
+    if (dr * dr + dg * dg + db * db < tol) return true;
+    if (i < shY * w) return false;
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), L = 0.299 * r + 0.587 * gg + 0.114 * b;
+    return mx - mn < 30 && L > 150 && L < PL - 8;
+  };
+  const bg = new Uint8Array(n), st = [];
+  const seed = (i) => { if (!bg[i] && isBg(i)) { bg[i] = 1; st.push(i); } };
+  for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+  while (st.length) {
+    const i = st.pop(), x = i % w;
+    if (x > 0) seed(i - 1);
+    if (x < w - 1) seed(i + 1);
+    if (i >= w) seed(i - w);
+    if (i < n - w) seed(i + w);
+  }
+  for (let i = 0; i < n; i++) if (bg[i]) a[i * 4 + 3] = 0;
+  g.putImageData(d, 0, 0);
+  return c;
+}
+/** Paper colour of a sheet: median of its top-left corner. */
+function paperOf(img) {
+  const c = mk(48, 48), g = c.getContext('2d');
+  g.drawImage(img, 4, 4, 48, 48, 0, 0, 48, 48);
+  const a = g.getImageData(0, 0, 48, 48).data;
+  return [0, 1, 2].map((k) => { const v = []; for (let i = k; i < a.length; i += 4) v.push(a[i]); v.sort((p, q) => p - q); return v[v.length >> 1]; });
+}
+
+/** Connected opaque blobs (for clusters such as the music notes). */
+function blobs(c, minPx) {
+  const w = c.width, h = c.height, n = w * h;
+  const a = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const seen = new Uint8Array(n), out = [];
+  for (let i = 0; i < n; i++) {
+    if (seen[i] || a[i * 4 + 3] < 128) continue;
+    const comp = [i]; seen[i] = 1;
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let k = 0; k < comp.length; k++) {
+      const p = comp[k], x = p % w, y = (p / w) | 0;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx;
+        if (!seen[j] && a[j * 4 + 3] >= 128) { seen[j] = 1; comp.push(j); }
+      }
+    }
+    if (comp.length >= minPx) out.push([x0, y0, x1 + 1, y1 + 1]);
+  }
+  return out;
+}
+
+/** Area-average down to virtual pixels, hard 1-bit alpha, light unsharp. */
+function shrink(src, ow, oh, opaque) {
+  let cur = src, cw = src.width, ch = src.height;
+  while (cw / 2 >= ow * 1.3 && ch / 2 >= oh * 1.3) {
+    const nn = mk(Math.round(cw / 2), Math.round(ch / 2)), g = nn.getContext('2d');
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(cur, 0, 0, nn.width, nn.height);
+    cur = nn; cw = nn.width; ch = nn.height;
+  }
+  const out = mk(ow, oh), g = out.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(cur, 0, 0, ow, oh);
+  const d = g.getImageData(0, 0, ow, oh), a = d.data, s = new Uint8ClampedArray(a);
+  for (let y = 0; y < oh; y++) {
+    for (let x = 0; x < ow; x++) {
+      const i = (y * ow + x) * 4;
+      if (!opaque && s[i + 3] < 110) { a[i + 3] = 0; continue; }
+      a[i + 3] = 255;
+      for (let ch2 = 0; ch2 < 3; ch2++) {
+        let sum = 0, k = 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= ow || yy >= oh) continue;
+          const j = (yy * ow + xx) * 4;
+          if (!opaque && s[j + 3] < 110) continue;
+          sum += s[j + ch2]; k++;
+        }
+        if (k) a[i + ch2] = s[i + ch2] + 0.4 * (s[i + ch2] - sum / k);
+      }
+    }
+  }
+  g.putImageData(d, 0, 0);
+  return out;
+}
+
+/** Tight box of the opaque pixels. */
+function bbox(c) {
+  const w = c.width, h = c.height, a = c.getContext('2d').getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return x1 < 0 ? [0, 0, 1, 1] : [x0, y0, x1 + 1, y1 + 1];
+}
+function crop(c, b) {
+  const o = mk(b[2] - b[0], b[3] - b[1]);
+  o.getContext('2d').drawImage(c, -b[0], -b[1]);
+  return o;
+}
+/** Middle of the lowest opaque rows (the feet). */
+function feetX(c) {
+  const w = c.width, h = c.height, a = c.getContext('2d').getImageData(0, 0, w, h).data;
+  let s = 0, k = 0;
+  for (let y = h - 1; y >= Math.max(0, h - 4); y--) for (let x = 0; x < w; x++) if (a[(y * w + x) * 4 + 3]) { s += x; k++; }
+  return k ? Math.round(s / k) : w >> 1;
+}
+
+function pack(list, W = 512) {
+  list.sort((p, q) => q.cv.height - p.cv.height);
+  let x = 0, y = 0, rowH = 0;
+  for (const p of list) {
+    if (x + p.cv.width > W) { x = 0; y += rowH + 1; rowH = 0; }
+    p.sx = x; p.sy = y; x += p.cv.width + 1; rowH = Math.max(rowH, p.cv.height);
+  }
+  const atlas = mk(W, y + rowH + 1), g = atlas.getContext('2d');
+  for (const p of list) g.drawImage(p.cv, p.sx, p.sy);
+  return atlas;
+}
+
+(async () => {
+  const sheets = {};
+  const paper = {};
+  for (const s of new Set(CELLS.map((c) => c[1]))) { sheets[s] = await loadImg(`../assets/src/${s}.jpg`); paper[s] = paperOf(sheets[s]); }
+  const out = [];
+  for (const [name, sheet, px0, py0, px1, py1, k, o] of CELLS) {
+    const Dc = o.D || D;
+    const x0 = Math.round(px0 * Dc), y0 = Math.round(py0 * Dc), w = Math.round((px1 - px0) * Dc), h = Math.round((py1 - py0) * Dc);
+    const img = sheets[sheet];
+    if (o.opaque) {
+      const c = mk(w, h); c.getContext('2d').drawImage(img, x0, y0, w, h, 0, 0, w, h);
+      out.push({ name, cv: shrink(c, o.size, o.size, true), ax: 0, ay: 0 });
+      continue;
+    }
+    if (sheet === 'vfx_emotes_icons') o.shadow = false;   // no ground shadows on that sheet
+    let keyed = keyCell(img, x0, y0, w, h, paper[sheet], o);
+    if (o.flip) { const f = mk(w, h), fg = f.getContext('2d'); fg.translate(w, 0); fg.scale(-1, 1); fg.drawImage(keyed, 0, 0); keyed = f; }
+    if (o.size) {
+      // square icon: centre the object in a fixed box
+      const b = bbox(keyed), bw = b[2] - b[0], bh = b[3] - b[1], side = Math.max(bw, bh) * 1.08;
+      const sq = mk(Math.round(side), Math.round(side));
+      sq.getContext('2d').drawImage(keyed, b[0], b[1], bw, bh, Math.round((side - bw) / 2), Math.round((side - bh) / 2), bw, bh);
+      out.push({ name, cv: shrink(sq, o.size, o.size), ax: 0, ay: 0 });
+      continue;
+    }
+    if (o.frame) {
+      const b = bbox(keyed), c2 = crop(keyed, b);
+      out.push({ name, cv: shrink(c2, Math.round(c2.width * k), Math.round(c2.height * k)), ax: 0, ay: 0 });
+      continue;
+    }
+    const parts = o.split ? blobs(keyed, 900).sort((p, q) => p[0] - q[0]) : [bbox(keyed)];
+    parts.forEach((b, pi) => {
+      const c2 = crop(keyed, b);
+      const ow = Math.max(1, Math.round(c2.width * k)), oh = Math.max(1, Math.round(c2.height * k));
+      let sm = shrink(c2, ow, oh);
+      const tb = bbox(sm);
+      const ox = tb[0];
+      sm = crop(sm, tb);
+      // anchor: feet (bottom centre) in sprite px
+      let ax = o.ax != null ? Math.round(((o.ax * Dc - x0 - b[0]) * k) - ox) : feetX(sm);
+      let ay = sm.height;
+      if (o.foot) ay = Math.round((o.foot * Dc - y0 - b[1]) * k) - tb[1];
+      out.push({ name: o.split ? `${name}${pi}` : name, cv: sm, ax, ay });
+    });
+  }
+  const atlas = pack(out);
+  addOut('assets/sprites_v2.png', await toBlob(atlas));
+  const map = {};
+  for (const p of out.sort((a, b) => (a.name < b.name ? -1 : 1))) map[p.name] = [p.sx, p.sy, p.cv.width, p.cv.height, p.ax, p.ay];
+  const js = `// Generated by tools/build_sprites.html — do not edit by hand.\n// name: [atlasX, atlasY, w, h, anchorX, anchorY] (anchor = feet, in sprite px)\nconst SPR_ATLAS = ${JSON.stringify(map).replace(/\],"/g, '],\n  "').replace('{"', '{\n  "').replace(/\]\}$/, ']\n}')};\n`;
+  addOut('js/sprite_atlas.js', new Blob([js], { type: 'text/javascript' }));
+  for (const p of out) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const z = p.name.startsWith('pt_') || p.name.startsWith('ui_') ? 2 : 3;
+    const v = mk(p.cv.width * z, p.cv.height * z), g = v.getContext('2d');
+    g.imageSmoothingEnabled = false; g.drawImage(p.cv, 0, 0, v.width, v.height);
+    g.fillStyle = '#f0f'; g.fillRect(p.ax * z - 1, p.ay * z - 1, 3, 3);
+    d.appendChild(v); d.appendChild(document.createElement('br')); d.append(`${p.name} ${p.cv.width}x${p.cv.height}`);
+    document.getElementById('cells').appendChild(d);
+  }
+  log(`${out.length} sprites, atlas ${atlas.width}x${atlas.height}`);
+  window.OUT = OUT;
+  log('done');
+})();
+</script>
+</body>
+</html>

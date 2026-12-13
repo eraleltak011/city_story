@@ -5,7 +5,11 @@
 const $ = (s) => document.querySelector(s);
 const frame = $('#frame');
 const canvas = $('#c');
-const ctx = canvas.getContext('2d', { alpha: false });
+const screenCtx = canvas.getContext('2d', { alpha: false });
+// Everything is drawn on a small virtual canvas (~240 px wide, one hero art
+// pixel = one virtual pixel) and blown up by an integer factor at the very end.
+const vc = mk(1, 1);
+const ctx = vc.getContext('2d');
 const audio = new AudioEngine();
 const DEBUG = new URLSearchParams(location.search).has('debug');
 // PC = a real mouse/trackpad is the primary pointer (touch laptops still get both)
@@ -13,10 +17,13 @@ const IS_PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
 if (IS_PC) document.body.classList.add('pc');
 
 // ---------------------------------------------------------------- state
-let DPR = 1, W = 0, H = 0, K = 2, Z = 1, camL = 0, camT = 0;
+let DPR = 1, W = 0, H = 0, K = 1, Z = 1, camL = 0, camT = 0;
 let CSSW = 0, CSSH = 0, hudPad = 0;
+let SC = 1, VPC = 1;              // device px per virtual px, virtual px per CSS px
+const VIRTUAL_W = 240;
 let LW = 0, LH = 0;
 const lc = mk(1, 1), lx = lc.getContext('2d');
+const rc = mk(1, 1), rcx = rc.getContext('2d');   // frame snapshot for puddle reflections
 const gc = mk(1, 1), gx = gc.getContext('2d');
 let vignette = null;
 let heroSheet = null;
@@ -33,7 +40,10 @@ const G = {
   cars: [], carT: 2.5,
   rain: [], ripples: [], sparkles: [], splashes: [], notes: [], glass: [],
   noteT: 0,
+  sky: 'rain',
+  pose: null, idleT: 0, dust: [], twinkles: [],
 };
+try { const v = localStorage.getItem('cityfm.sky'); if (['rain', 'clear', 'day'].includes(v)) G.sky = v; } catch (e) { /* private mode */ }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -45,14 +55,18 @@ function resize() {
   const r = frame.getBoundingClientRect();
   CSSW = r.width; CSSH = r.height;
   DPR = Math.min(window.devicePixelRatio || 1, 3);
-  W = Math.round(CSSW * DPR); H = Math.round(CSSH * DPR);
-  canvas.width = W; canvas.height = H;
-  // hero art pixel = K device px; hero ≈ 1/7.5 of screen width (29 art px wide)
-  K = Math.max(1, Math.round(W / (7.5 * 29)));
-  LW = Math.ceil(W / K) + 2; LH = Math.ceil(H / K) + 2;
+  const DW = Math.round(CSSW * DPR), DH = Math.round(CSSH * DPR);
+  canvas.width = DW; canvas.height = DH;
+  SC = Math.max(1, Math.round(DW / VIRTUAL_W));
+  W = Math.ceil(DW / SC); H = Math.ceil(DH / SC);
+  vc.width = W; vc.height = H;
+  VPC = DPR / SC;
+  K = 1;
+  LW = W + 2; LH = H + 2;
   lc.width = LW; lc.height = LH; gc.width = LW; gc.height = LH;
+  rc.width = W; rc.height = H;
   const hb = $('#hud').getBoundingClientRect();
-  hudPad = Math.max(0, hb.bottom - r.top + 6) * DPR;
+  hudPad = Math.max(0, hb.bottom - r.top + 4) * VPC;
   buildVignette();
   initRain();
   if (G.map) applyScale();
@@ -61,17 +75,8 @@ function resize() {
 
 function applyScale() {
   const m = G.map;
-  m.hs = m.heroH / 52;      // source px per hero art px
-  Z = K / m.hs;             // device px per source px
-  if (Z < 1) {
-    if (!m.pre || m.preZ !== Z) {
-      const c = mk(Math.round(m.w * Z), Math.round(m.h * Z));
-      const g = c.getContext('2d');
-      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-      g.drawImage(m.image, 0, 0, c.width, c.height);
-      m.pre = c; m.preZ = Z;
-    }
-  } else m.pre = null;
+  m.hs = m.heroH / 52;          // source px per hero art px (= per virtual px)
+  Z = m.vimg.width / m.w;       // virtual px per source px
 }
 
 function buildVignette() {
@@ -84,9 +89,10 @@ function buildVignette() {
 }
 
 // ================================================================ collision
+/** Collider = the shoes only: 12 x 6 virtual px around the feet. */
 function heroBox(m, x, y) {
-  const w = 12 * m.hs, h = 5 * m.hs;
-  return [x - w / 2, y - h * 0.75, w, h];
+  const w = 12 * m.hs, h = 6 * m.hs;
+  return [x - w / 2, y - 4 * m.hs, w, h];
 }
 function collides(m, x, y) {
   const [bx, by, bw, bh] = heroBox(m, x, y);
@@ -245,15 +251,17 @@ function findPath(m, sx, sy, tx, ty) {
 function setMap(id) {
   G.map = MAPS[id];
   applyScale();
-  if (!G.map.grid) buildGrid(G.map);
+  refreshCast(G.map);
   G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
-  if (id === 'home') initGlass();
+  G.pose = null; G.dust = []; G.twinkles = [];
+  if (G.map.windowGlass) initGlass();
+  if (G.sky === 'day') ensureDay(G.map);
 }
 
 // ================================================================ dialog
 const Dlg = {
-  el: $('#dialog'), nameEl: $('#dialog .name'), textEl: $('#dialog .text'), chEl: $('#dialog .choices'),
-  open(pages, choices, name) {
+  el: $('#dialog'), nameEl: $('#dialog .name'), textEl: $('#dialog .text'), chEl: $('#dialog .choices'), faceEl: $('#dialog .face'),
+  open(pages, choices, name, opts) {
     return new Promise((res) => {
       if (G.mode !== 'dialog') this.prev = G.mode;
       G.mode = 'dialog';
@@ -262,6 +270,7 @@ const Dlg = {
       this.choices = choices || null;
       this.res = res;
       this.name = name || '';
+      this.opts = opts || null;
       this.el.hidden = false;
       document.body.classList.add('talking');
       this.nextPage();
@@ -270,6 +279,10 @@ const Dlg = {
   nextPage() {
     if (!this.pages.length) { this.close(-1); return; }
     this.full = this.pages.shift();
+    // optional hero mood tag: "[wow]そうなの！"
+    const mt = /^\[(happy|wow|calm|think|smug|sleepy|sparkle|blush)\]/.exec(this.full);
+    if (mt) this.full = this.full.slice(mt[0].length);
+    this.el.classList.toggle('hasface', paintFace(this.faceEl, this.name, this.full, this.opts, mt && mt[1]));
     this.i = 0; this.acc = 0; this.cnt = 0; this.typing = true; this.shown = false;
     this.textEl.textContent = '';
     this.nameEl.textContent = this.name;
@@ -337,7 +350,7 @@ const Dlg = {
 };
 $('#dialog').addEventListener('pointerdown', (e) => { e.stopPropagation(); });
 $('#dialog').addEventListener('click', () => Dlg.advance(false));
-const say = (pages, choices, name) => Dlg.open(pages, choices, name);
+const say = (pages, choices, name, opts) => Dlg.open(pages, choices, name, opts);
 
 let toastTimer = 0;
 function toast(text, ms = 2600) {
@@ -398,7 +411,7 @@ const ACTIONS = {
     await say(['レコードワゴン。', '「CITY POP」と書かれたジャケットがぎっしり詰まっている。']);
   },
   async bed() {
-    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', '……でも今夜は、まだ眠れそうにない。'], ['少しだけ横になる', 'やめる']);
+    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', bySky('……でも今夜は、まだ眠れそうにない。', '……でも今夜は、まだ眠れそうにない。', '……昼寝には、ちょうどいい時間かも。')], ['少しだけ横になる', 'やめる']);
     if (c === 0) {
       G.mode = 'transition';
       $('#fade').classList.add('on');
@@ -408,12 +421,16 @@ const ACTIONS = {
       $('#fade').classList.remove('on');
       await wait(500);
       G.mode = 'play';
-      await say(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。']);
+      await say(bySky(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……しんとした静けさで目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……少しうとうとしていたみたい。', '窓から、午後の光がさしこんでいる。']));
     }
   },
   async tv() {
     if (G.tvOn) {
-      const c = await say(['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、朝まで小雨が続くでしょう』'], ['テレビを消す', 'そのままにする']);
+      const c = await say(bySky(
+        ['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、朝まで小雨が続くでしょう』'],
+        ['深夜のテレビ。砂嵐まじりの天気予報が流れている。', '『今夜の湾岸エリアは、雲ひとつない星空が広がるでしょう』'],
+        ['昼のテレビ。のんびりした天気予報が流れている。', '『湾岸エリアは一日中、さわやかな晴れ模様です』'],
+      ), ['テレビを消す', 'そのままにする']);
       if (c === 0) { G.tvOn = false; audio.click(); }
     } else {
       const c = await say(['テレビは消えている。'], ['つける', 'やめる']);
@@ -433,20 +450,16 @@ const ACTIONS = {
     await say(['観葉植物のパキラ。名前は「ボサノバ」。', 'ちょっと元気がない。明日は水をあげよう。']);
   },
   async door() {
-    const c = await say(['玄関のドア。外は小雨みたいだ。'], ['外に出る', 'やめる']);
-    if (c === 0) goTo('town', MAPS.home.triggers[0].spawn, 0);
-  },
-  // ---- town
-  async records() {
-    await say(['RECORDS ― 本日の営業は終了しました。', 'ショーウィンドウには、海辺の夜を描いたジャケットのLPが飾られている。', '（また明日、来てみよう）']);
-  },
-  async cafe() {
-    const c = await say(['CAFE ― 深夜2時まで営業中。', 'コーヒーの香りと、窓ガラスをつたう雨粒。'], ['コーヒーを頼む', 'やめる']);
+    const c = await say([bySky('玄関のドア。外は小雨みたいだ。', '玄関のドア。今夜は星が見えそうだ。', '玄関のドア。外はいい天気みたいだ。')], ['外に出る', 'やめる']);
     if (c === 0) {
-      audio.select();
-      await say(['「いつものブレンドね。雨の日はこれに限るよ」', 'あたたかい。体の芯まで、ゆっくりしみわたる……'], null, 'マスター');
+      if (!hasItem('keys')) { await say(['……あ、カギ。忘れるところだった。']); await getItem('keys'); }
+      goTo('town', MAPS.home.triggers[0].spawn, 0);
     }
   },
+  // ---- town
+  async records() { await enterShop('records', [bySky('RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 深夜3時まで営業中。', 'RECORDS ― 営業中。'), 'ガラス越しに、レコードを掘る人影が見える。']); },
+  async cafe() { await enterShop('cafe', [bySky('CAFE ― 深夜2時まで営業中。', 'CAFE ― 深夜2時まで営業中。', 'CAFE ― 営業中。'), bySky('コーヒーの香りと、窓ガラスをつたう雨粒。', 'コーヒーの香りと、かすかなジャズ。', '昼下がりの、コーヒーのいい香り。')]); },
+  async diner() { await enterShop('diner', ['赤白のオーニング。「24 HOURS」の札がかかっている。', '夜通しあいている小さなダイナーだ。']); },
   async board() {
     await say(['黒板メニュー。', '「本日のおすすめ：ナポリタン ／ クリームソーダ ／ 夜ふかしプリン」']);
   },
@@ -466,18 +479,397 @@ const ACTIONS = {
       if (ok) await say([`「リクエストありがとう！ それでは聴いてください、${audio.title}！」`], null, 'DJ');
     }
   },
-  async fm() {
-    await say(['CITY FM 80.5 ― ON AIR', 'ガラス越しに、深夜番組のDJブースが見える。', '（この街の夜は、この電波でできている）']);
-  },
+  async fm() { await enterShop('studio', ['CITY FM 80.5 ― ON AIR', 'ガラス越しに、深夜番組のDJブースが見える。', '入口のドアが少しだけ開いている……']); },
   async bench(it) {
-    const c = await say(['海沿いのベンチ。濡れていない側を見つけた。'], ['すわって海をながめる', 'やめる']);
+    if (!G.map.outdoor || G.map.id === 'sento') {
+      const c = await say(['湯上がりの長いす。木の座面がひんやりして気持ちいい。'], ['ひと休みする', 'やめる']);
+      if (c === 0) { it.view = false; enterChill(it); }
+      return;
+    }
+    const c = await say([bySky('海沿いのベンチ。濡れていない側を見つけた。', '海沿いのベンチ。夜風が気持ちいい。', '海沿いのベンチ。日なたがぽかぽかしている。')], ['すわって海をながめる', 'やめる']);
     if (c === 0) enterChill(it);
+  },
+  // ---- townsfolk, staff, cats (js/cast.js)
+  async npc(it) { await talkNpc(it); },
+  // ---- shops (shared)
+  async exit() {
+    const c = await say([bySky('入口のドア。外はまだ雨が降っている。', '入口のドア。外はしずかな夜だ。', '入口のドア。外はまだ明るい。')], ['外に出る', 'もう少しいる']);
+    if (c === 0) { const t = G.map.triggers[0]; goTo(t.to, t.spawn, t.face ?? 0); }
+  },
+  // ---- RECORDS
+  async recCounter() {
+    const c = await say(bySky(
+      ['「いらっしゃい。こんな雨の夜に来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
+      ['「いらっしゃい。こんな夜更けに来るなんて、相当な好き者だね」', '「今夜のおすすめは、この辺の盤かな」'],
+      ['「いらっしゃい。昼間から掘りに来るなんて、相当な好き者だね」', '「今日のおすすめは、この辺の盤かな」'],
+    ), ['おすすめを試聴する', '新入荷の盤を買う', '常連の話を聞く', 'やめる'], '店主');
+    if (c === 0) await chooseSong(['「針、落としてみようか？」'], '店主');
+    else if (c === 1) {
+      if (hasItem('vinyl')) await say(['「それが最後の1枚だったんだ。大事にしてね」'], null, '店主');
+      else {
+        await say(['「お、それに目をつけるとは。B面がいいんだよ、それ」'], null, '店主');
+        audio.gakon();
+        await getItem('vinyl');
+      }
+    } else if (c === 2) await say(['「この街のラジオ局のDJもね、よくここで掘っていくんだ」', '「深夜番組でかかってる曲、半分はうちの盤だよ。……たぶんね」'], null, '店主');
+  },
+  async recListen() {
+    const ok = await chooseSong(['試聴コーナー。ヘッドホンとターンテーブルが並んでいる。', 'どの盤を聴いてみよう？']);
+    if (ok) await say([bySky('ヘッドホンをかぶると、雨の音がすっと遠くなった。', 'ヘッドホンをかぶると、店のざわめきがすっと遠くなった。', 'ヘッドホンをかぶると、店のざわめきがすっと遠くなった。')]);
+  },
+  async recBin() {
+    const finds = [
+      ['「CITY POP」の仕切り板。', '指でジャケットを1枚ずつ送っていく。……サンセットを描いた見覚えのない1枚が出てきた。'],
+      ['「和モノ ／ 80s」の箱。', '帯付きの盤がぎっしり。どれも少しだけ、潮の匂いがする気がする。'],
+      ['「BLACK ／ SOUL」の箱。', 'ベースラインの太そうなジャケットばかり。今夜の気分には少し濃いかも。'],
+      ['「DISCO」の箱。', 'ミラーボールのジャケットが、照明を受けてきらっと光った。'],
+      ['「新入荷」の箱。', 'まだ値札のついていない盤が3枚。……あとで店主に聞いてみよう。'],
+      ['「AMBIENT ／ 環境音楽」の箱。', '波の音、雨の音、深夜の高速道路の音。夜の散歩にぴったりだ。'],
+    ];
+    G.binI = ((G.binI ?? -1) + 1) % finds.length;
+    audio.click();
+    await withPose({ spr: 'hp_record' }, async () => {
+      await say(finds[G.binI]);
+      if (G.binI === 0 && !hasItem('album')) await getItem('album');
+      else await getRecord(nextBinRecord());
+    });
+  },
+  async recWall() {
+    await say(['壁一面に飾られたジャケット。', 'どれも夜の海や、ネオンの街を描いている。', '（この店のディスプレイ、ずっと見ていられる）']);
+  },
+  async recTapes() {
+    await say(['カセットとレコードの棚。', '手書きのPOPに「深夜のドライブに」「雨の日に」と書いてある。']);
+  },
+  // ---- DINER
+  async jukebox() {
+    audio.gakon();
+    const ok = await chooseSong(['ジュークボックス。100円玉を入れると、ネオンがふわっと明るくなった。', 'どの曲にしよう？']);
+    if (ok) await say(['ガチャン、と盤が入れ替わる音。店内の空気が少し変わった。']);
+  },
+  async dinerCounter() {
+    const c = await say(['「いらっしゃい！ 好きな席にどうぞ」', '「ご注文は？」'], ['クリームソーダ', 'ミルクシェイク', 'バーガーセット', 'ホットコーヒー', 'やめる'], 'ウェイトレス');
+    const lines = [
+      ['しゅわしゅわのメロンソーダに、まあるいアイス。', 'ストローでつつくと、ネオンみたいな緑色がゆれた。'],
+      ['いちごのミルクシェイク。ストローが立つくらい、こってり。', bySky('深夜1時のシェイクは、ちょっとした背徳の味。', '深夜1時のシェイクは、ちょっとした背徳の味。', '昼下がりのシェイクは、ちょっとしたごほうびの味。')],
+      ['バンズはふかふか、ポテトはカリカリ。', bySky('深夜のバーガーは、どうしてこんなにおいしいんだろう。', '深夜のバーガーは、どうしてこんなにおいしいんだろう。', '昼のバーガーも、やっぱりおいしい。')],
+      ['おかわり自由のコーヒー。', '「眠れない夜は、うちで過ごすのがいちばんよ」'],
+    ];
+    const item = ['creamsoda', 'shake', 'burger', null][c];
+    if (c >= 0 && c < 4) {
+      audio.select();
+      await withPose(c === 2 ? null : { spr: 'hp_drink' }, async () => {
+        await say(lines[c], null, c === 3 ? 'ウェイトレス' : '');
+        if (item) await getItem(item);
+      });
+    }
+  },
+  async pie() {
+    await say(['ショーケースのパイ。', 'アップル、チェリー、パンプキン。「本日最後の1切れ」の札がついている。']);
+  },
+  async dinerSeat() {
+    await say(['カウンター席。', 'サイフォンがこぽこぽ鳴っている。隣の席では、タクシーの運転手がうとうとしていた。']);
+  },
+  async booth() {
+    await say(['赤いビニールのボックス席。', '窓の外を、ときどき車のライトが流れていく。']);
+  },
+  async staff() {
+    await say(['「STAFF ONLY」の扉。', '奥から、皿を洗う音と小さなラジオの声が聞こえる。']);
+  },
+  // ---- CAFE
+  async master() {
+    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'アイスコーヒー', 'クリームソーダ', 'ナポリタン', 'ホットケーキ', 'やめる'], 'マスター');
+    const lines = [
+      [bySky('「いつものブレンドね。雨の日はこれに限るよ」', '「いつものブレンドね。夜ふかしにはこれだよ」', '「いつものブレンドね。午後はこれに限るよ」'), 'あたたかい。体の芯まで、ゆっくりしみわたる……'],
+      ['「水出しのアイスコーヒー。ひと晩かけて落としてるんだ」', '氷がからん、と鳴った。'],
+      ['「深夜のクリームソーダ、いいねえ」', 'グラスの中で、小さな泡がのぼっていく。'],
+      ['「ちょっと待ってな」', 'ケチャップの甘い香り。喫茶店のナポリタンは、なぜこんなにおいしいんだろう。'],
+      ['「うちのは厚焼きだよ。焦がさないのがコツでね」', 'バターがじゅわっととけて、メープルが端からこぼれていく。'],
+    ];
+    const item = [null, 'icedcoffee', 'creamsoda', 'napolitan', 'hotcake'][c];
+    if (c >= 0 && c < 5) {
+      audio.select();
+      await withPose(c < 3 ? { spr: 'hp_drink' } : null, async () => {
+        await say(lines[c], null, c === 0 || c >= 3 ? 'マスター' : '');
+        if (item) await getItem(item);
+      });
+    }
+  },
+  async cafeTT() {
+    await chooseSong(['店のターンテーブル。マスターが「好きなのかけていいよ」と目で合図した。'], '');
+  },
+  async piano() {
+    audio.arp([57, 60, 64, 67, 69, 72, 76], 0.14);
+    burstNotes(5, G.hero.x, G.hero.y - 60 * G.map.hs);
+    await say(['古いアップライトピアノ。', 'ポーン……。少しだけ調律のずれた音が、店の空気にとけていった。']);
+  },
+  async menuBoard() {
+    await say(['黒板メニュー。', '「本日のおすすめ：ナポリタン ／ クリームソーダ ／ 夜ふかしプリン」']);
+  },
+  async sofa() {
+    await say(['ふかふかのソファ席。', 'テーブルランプのあかりの下で、誰かが文庫本を読みかけのまま置いていった。']);
+  },
+  // ---- STUDIO
+  async console() {
+    const c = await say(['DJコンソール。ON AIRのランプが赤く灯っている。', 'マイクの前の椅子は空っぽ。……DJは休憩中らしい。'], ['次の曲をかける', 'そっとしておく']);
+    if (c === 0) {
+      const ok = await chooseSong(['フェーダーに指をかける。……どの盤にしよう？'], '');
+      if (ok) await say([bySky(`『……CITY FM 80.5、深夜のミッドナイトウォーク。お次は ${audio.title}』`, `『……CITY FM 80.5、深夜のミッドナイトウォーク。お次は ${audio.title}』`, `『……CITY FM 80.5、午後のサンセットドライブ。お次は ${audio.title}』`), '自分の選んだ曲が、街じゅうのラジオから流れている。']);
+    }
+  },
+  async water() {
+    audio.click();
+    await say(['ウォーターサーバー。', 'ごく、ごく。冷たい水で、少しだけ目がさめた。']);
+  },
+  async stShelf() {
+    await say(['局のライブラリ。', '背表紙に「深夜帯 ／ 雨の日用」と書かれたラベルが並んでいる。']);
+  },
+  async stDesk() {
+    audio.ring();
+    await say(['ローテーブルの上に、ラジカセとカセットテープ。', 'リクエストはがきの束に「雨の日のシティポップを！」と書いてある。']);
+  },
+  async stSofa() {
+    await say(['休憩用のソファ。', 'DJの読みかけの雑誌が置いてある。「特集：真夜中の湾岸ドライブ」']);
+  },
+  async booth3() {
+    await say(['収録ブース。', 'ガラスの向こうでマイクが3本、静かにこちらを向いている。']);
   },
   async apt() {
     const c = await say(['アパートの玄関。'], ['部屋にもどる', 'やめる']);
     if (c === 0) goTo('home', MAPS.town.triggers[0].spawn, 1);
   },
+  async busstop(it) {
+    const c = await say(['バス停。時刻表の最終便は、とっくに出てしまった。', bySky('屋根の下だけ、雨の音がやわらかい。', 'ベンチに、誰かの忘れた缶コーヒー。', 'のんびりした午後の時刻表。')], ['ベンチにすわる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async seaview(it) {
+    const c = await say(['防波堤の階段。下りると、すぐそこが海だ。', bySky('雨粒が、黒い海に小さな輪を描いている。', '波の音と、遠くの船の灯り。', '水面がきらきら光っている。')], ['腰かけて海をながめる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async scope(it) {
+    audio.click();
+    const roof = G.map.id === 'rooftop';
+    await withPose({ spr: 'hp_scope' }, () => say(roof
+      ? ['100円双眼鏡。レンズの向こうに、湾岸の吊り橋が光っている。', bySky('雨の向こうで、橋のライトがにじんで星みたいだ。', '橋の上を、トラックのライトがゆっくり流れていく。', '昼の橋は、思っていたより白い。'), '……街のどこかで、今もCITY FMが流れているんだろうか。']
+      : ['桟橋の双眼鏡。100円を入れると、カシャッと視界がひらけた。', bySky('雨の海に、ブイの赤いランプが点滅している。', '沖の貨物船。甲板の灯りまで見える。', 'カモメが、ブイの上で昼寝している。'), '[sparkle]すごい……夜の港って、こんなにきらきらしてるんだ。']));
+    await getRecord(it.rec);
+  },
+  // ---- bayside
+  async laundry() {
+    const c = await say(['COIN LAUNDRY 24h。乾燥機がごうんごうんと回っている。'], ['ちょっと休んでいく', 'やめる']);
+    if (c === 0) await say(['丸い窓の中で、誰かのタオルがぐるぐる回る。', '[sleepy]ふあ……見てると、眠くなってくる。']);
+  },
+  async video() {
+    await say(['VIDEO RENTAL。「新作 1泊2日」の札。', '棚には、海とネオンのパッケージばかり。「サマー・ナイト・クルーズ」「湾岸ランナー」……', '（ビデオデッキ、うちにあったっけ）']);
+  },
+  async fountain() {
+    audio.click();
+    await say(['小さな噴水。底に、硬貨が何枚か沈んでいる。', hasItem('coin') ? 'ゲームセンターのメダルを1枚投げてみた。……ちゃぽん。何をお願いしよう。' : '水音が、夜の公園にやさしく響いている。']);
+  },
+  async kioskBay() {
+    if (hasItem('radio')) { await say(['角のたばこ屋さん。おばあさんが、ラジオに合わせて小さく歌っている。']); return; }
+    const c = await say(['角のたばこ屋さん。窓口に、小さなポケットラジオが並んでいる。', '「CITY FM、よく入るよ。ひとついかが？」'], ['買う', 'やめておく'], 'たばこ屋さん');
+    if (c === 0) { audio.gakon(); await getItem('radio'); }
+  },
+  // ---- harbor lights (east)
+  async sentoClosed() {
+    await say(['銭湯「ゆ」。のれんは出ているのに、引き戸に札がかかっている。', '「本日定休日」', '……東のゲームセンターのとなりにも、銭湯があったはず。']);
+  },
+  async jazz() {
+    audio.drumFill();
+    await say(['JAZZ LIVE HOUSE。地下へ下りる階段から、ウッドベースの音がもれてくる。', hasItem('ticket') ? 'もらったチケットは「湾岸ホール」のだった。……ここじゃないみたい。' : '「本日のセッション ― ミッドナイト・トリオ」']);
+  },
+  async ramen(it) {
+    const c = await say([bySky('赤ちょうちんのラーメン屋。雨の中、湯気がもくもく上がっている。', '赤ちょうちんのラーメン屋。しょうゆの香りが夜風にのってくる。', 'ラーメン屋。昼の部は、仕込みの合間にやっているらしい。')], ['ラーメンを食べる', 'やめる']);
+    if (c !== 0) return;
+    audio.select();
+    await withPose({ spr: 'hp_ramen' }, async () => {
+      await say(['「へい、おまち！」', 'ずるずる……。深夜のラーメンは、どうしてこんなにしみるんだろう。'], null, '大将');
+      await getItem('ramen');
+    });
+    await getRecord(it.rec);
+  },
+  async kioskEast() {
+    await say(['駅前の売店。スポーツ新聞と、色とりどりのお菓子。', '「湾岸花火大会、今年は中止」の見出し。……ちょっと残念。']);
+  },
+  // ---- neon arcade
+  async gamecenter() { await enterShop('gamecenter', ['GAME CENTER ― AMUSEMENT', bySky('雨の音をかき消すくらい、にぎやかな電子音。', 'ネオンの奥から、にぎやかな電子音。', '昼間なのに、中は夜みたいに暗い。')]); },
+  async sento() { await enterShop('sento', ['銭湯「湯」。のれんの向こうから、あたたかい湯気。', bySky('雨の夜の銭湯なんて、最高かもしれない。', '湯上がりの夜風、きっと気持ちいい。', '昼風呂って、ちょっとぜいたく。')]); },
+  async konbini() {
+    const c = await say(['24時間営業のコンビニ。白い蛍光灯がまぶしい。'], ['あったかいコーンスープ', 'のぞくだけ']);
+    if (c === 0) { audio.gakon(); await getItem('cornsoup'); }
+  },
+  async gacha() {
+    audio.gakon();
+    await say(['ガチャガチャ。ハンドルを回すと、ガリガリ……コロン。']);
+    if (!hasItem('capsule')) await getItem('capsule');
+    else await say(['……同じキーホルダーが出た。']);
+  },
+  async kiddie() {
+    audio.arp([60, 64, 67, 72], 0.12);
+    await say(['100円で動く乗り物。', 'ピロピロ〜♪ 誰も乗っていないのに、メロディだけ流れはじめた。']);
+  },
+  async ramenPrep() {
+    await say(['ラーメン屋の引き戸に「仕込み中」の札。', 'スープを煮こむいい匂いだけがする。……東の通りのお店なら、まだ開いてるかも。']);
+  },
+  // ---- game center
+  async arcadeGame(it) {
+    audio.arp([72, 76, 79, 84, 79, 84, 88], 0.06);
+    await withPose({ spr: 'hp_arcade' }, async () => {
+      await say(['100円を入れて、スタートボタン。', 'ピコピコ……ドドドド……！']);
+      if (!G.hiScore) {
+        G.hiScore = true;
+        audio.arp([84, 88, 91, 96], 0.09);
+        await say(['[sparkle]やった、ハイスコア！ 名前を入れてください……「M・I・D」。']);
+      } else await say(['……ゲームオーバー。さっきの記録は、まだ1位のまま。']);
+    });
+    await getRecord(it.rec);
+  },
+  async claw() {
+    audio.click();
+    const c = await say(['クレーンゲーム。アヒルのぬいぐるみが山になっている。'], ['やってみる', 'やめる']);
+    if (c !== 0) return;
+    if (hasItem('duck')) { await say(['……アームがつるっとすべった。今日の運はもう使いきったみたい。']); return; }
+    await say(['ウィーン……ガシッ。……ぽろっ。', 'もう1回。……ぽろっ。', 'もう1回！ ……ガコン！']);
+    await getItem('duck');
+  },
+  async exchange() {
+    audio.gakon();
+    await say(['両替機。「両替」の文字が、黄色く光っている。']);
+    if (!hasItem('coin')) await getItem('coin');
+    else await say(['じゃらじゃら。……メダル、もう十分あるかも。']);
+  },
+  async prize() {
+    await say(['景品カウンター。ぬいぐるみとおもちゃのショーケース。', '「メダル500枚でラジカセと交換」……道のりは長い。']);
+  },
+  async racing() {
+    audio.drumFill();
+    await say(['ドライブゲームの筐体。', '画面の中は、夜の湾岸線。ネオンの街を、オレンジの街灯が流れていく。']);
+  },
+  // ---- sento
+  async bath(it) {
+    const c = await say(['浴室のガラス戸。湯気でくもって、ペンキ絵の富士山がぼんやり見える。'], ['お風呂に入る', 'やめる']);
+    if (c !== 0) return;
+    G.mode = 'transition';
+    $('#fade').classList.add('on');
+    audio.duck(0.3, 0.8);
+    await wait(1600);
+    audio.duck(0.9, 1.2);
+    $('#fade').classList.remove('on');
+    await wait(500);
+    G.mode = 'play';
+    G.bathed = true;
+    await say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']);
+    await getRecord(it.rec);
+  },
+  async milk() {
+    const c = await say(['ガラス扉の冷蔵庫。コーヒー牛乳、フルーツ牛乳、いちご牛乳。'], ['コーヒー牛乳を飲む', 'やめる']);
+    if (c !== 0) return;
+    audio.gakon();
+    await withPose({ spr: 'hp_bottle' }, async () => {
+      await say(['腰に手をあてて……ぐびっ、ぐびっ……', G.bathed ? '[sparkle]ぷはーっ！ 湯上がりの1本、最高！' : 'ぷはーっ。……お風呂の前だけど、がまんできなかった。']);
+      await getItem('coffeemilk');
+    });
+  },
+  async massage(it) {
+    const c = await say(['年季の入ったマッサージチェア。「10分 100円」'], ['すわってみる', 'やめる']);
+    if (c === 0) { it.view = false; audio.drumFill(); enterChill(it); }
+  },
+  async lockers() {
+    audio.click();
+    await say(['木の下駄箱とロッカー。番号の札が、ずらっと並んでいる。']);
+    if (!hasItem('lockerkey')) {
+      await say(['「15番、カギが壊れちゃってね。記念に持っていきな」'], null, 'おばあちゃん');
+      await getItem('lockerkey');
+    }
+  },
+  async scale() {
+    audio.click();
+    await say(['昔ながらの体重計。針がゆっくりゆれて……', '[blush]……見なかったことにしよう。']);
+  },
+  async dryer() {
+    await say(['ボンネット型のドライヤーと、鏡台。', '「3分 20円」。……髪、まだぬれてないや。']);
+  },
+  // ---- CITY FM rooftop
+  async roofStairs() {
+    if (!hasItem('pass')) {
+      await say(['非常階段の案内板。「屋上 ― 関係者以外立入禁止」', '……ゲストパスがあれば、上がれるかもしれない。']);
+      return;
+    }
+    const c = await say(['非常階段の案内板。「屋上 ― 関係者以外立入禁止」', 'ゲストパスを見せれば、きっと大丈夫。'], ['屋上へ上がる', 'やめる']);
+    if (c === 0) goTo('rooftop', MAPS.rooftop.start, 3);
+  },
+  async roofDoor() {
+    const c = await say(['非常階段のドア。下りれば、スタジオにもどれる。'], ['スタジオにもどる', 'もう少しいる']);
+    if (c === 0) goTo('studio', MAPS.studio.baseInteract.find((i) => i.id === 'roofStairs').spot, 1);
+  },
+  async roofGate(it) {
+    const c = await say(['金網の扉。カギはかかっていない。'], ['くぐる', 'やめる']);
+    if (c === 0) goTo(G.map.id, it.to, it.toFace);
+  },
+  async boombox() {
+    const ok = await chooseSong(['ローテーブルの上のラジカセ。カセットが1本、入ったままになっている。', 'どの曲をかけよう？']);
+    if (ok) await say([bySky('雨の屋上に、ラジカセの音が小さく響く。', '星空の下で聴くシティポップ。贅沢すぎる。', '昼下がりの屋上。洗濯物がゆれている。')]);
+  },
+  async deckchair(it) {
+    const c = await say(['しましまのデッキチェア。誰かの秘密基地みたいだ。'], ['ねころがる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async bbq() {
+    await say(['バーベキューグリル。網に、焦げたマシュマロがひとつ残っている。', '（局の人たち、ここでパーティーしてるのかな）']);
+  },
+  async cooler() {
+    audio.click();
+    await say(['赤いクーラーボックス。', 'ラムネが2本、氷水の中で冷えている。……誰かのだから、さわらないでおこう。']);
+  },
+  async tower(it) {
+    audio.ring();
+    await say(['CITY FM 80.5 の送信アンテナ。', '赤いランプが、ゆっくり点滅している。', 'この鉄塔から、街じゅうのラジオに音楽が届いているんだ。']);
+    await getRecord(it.rec);
+  },
 };
+
+// ================================================================ weather / time switch
+const skyBtn = $('#hud button.sky');
+function applySkyUi() {
+  document.body.dataset.sky = G.sky;
+  skyBtn.textContent = SKY_INFO[G.sky].label;
+  skyBtn.setAttribute('aria-label', `天気・時間：${SKY_INFO[G.sky].name}`);
+}
+async function setSky(mode) {
+  if (G.skyBusy || mode === G.sky) return;
+  G.skyBusy = true;
+  const fade = G.mode === 'play' || G.mode === 'chill';
+  if (fade) { $('#fade').classList.add('on'); await wait(380); }
+  G.sky = mode;
+  try { localStorage.setItem('cityfm.sky', mode); } catch (e) { /* private mode */ }
+  if (mode === 'day') ensureDay(G.map);
+  refreshCast(G.map);
+  unstickHero();
+  G.ripples = []; G.splashes = [];
+  if (G.map.windowGlass) initGlass();
+  audio.setRain(mode === 'rain');
+  applySkyUi();
+  if (fade) { await wait(120); $('#fade').classList.remove('on'); }
+  toast(SKY_INFO[mode].name, 1800);
+  G.skyBusy = false;
+}
+const cycleSky = () => setSky(SKY_MODES[(SKY_MODES.indexOf(G.sky) + 1) % SKY_MODES.length]);
+
+/** After the cast changes, make sure nobody is standing inside someone else. */
+function unstickHero() {
+  const m = G.map, h = G.hero;
+  if (!collides(m, h.x, h.y)) return;
+  for (let r = 1; r < 40; r++) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, x = h.x + Math.cos(a) * r * 3 * m.hs, y = h.y + Math.sin(a) * r * 3 * m.hs;
+      if (!collides(m, x, y)) { h.x = x; h.y = y; return; }
+    }
+  }
+}
+async function enterShop(id, lines) {
+  const c = await say(lines, ['入る', 'やめる']);
+  if (c === 0) goTo(id, MAPS[id].start, 1);
+}
 
 async function interact(it) {
   if (G.mode !== 'play') return;
@@ -526,7 +918,7 @@ async function goTo(to, spawn, face) {
   $('#fade').classList.remove('on');
   await wait(380);
   G.mode = 'play';
-  toast(to === 'town' ? 'SEASIDE AVENUE ― AM 1:24' : 'MY ROOM ／ STUDIO', 2000);
+  toast((G.sky === 'day' && MAPS[to].titleDay) || MAPS[to].title, 2000);
 }
 
 // ================================================================ input
@@ -634,8 +1026,9 @@ touch.addEventListener('pointercancel', (e) => { const rec = ptrs.get(e.pointerI
 function onTap(cx, cy) {
   if (G.mode === 'dialog') { Dlg.advance(false); return; }
   if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode === 'bag') { toggleBag(false); return; }
   if (G.mode !== 'play') return;
-  const wx = (cx * DPR + camL) / Z, wy = (cy * DPR + camT) / Z;
+  const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
   const pad = 4 * m.hs;
   for (const it of m.interact) {
@@ -678,6 +1071,15 @@ function doAction() {
 // keyboard
 const KEYMAP = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
 const OK_KEYS = ['Space', 'Enter', 'NumpadEnter', 'KeyZ'];
+// controls guide: a side panel on wide PC screens, a pop-up (via ?) everywhere else
+const helpEl = $('#help');
+const helpWide = () => IS_PC && innerWidth >= 1100;
+function toggleHelp(force) {
+  const b = document.body.classList;
+  if (helpWide()) { b.remove('helpOpen'); b.toggle('helpHidden', force === undefined ? undefined : !force); }
+  else b.toggle('helpOpen', force);
+}
+helpEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!helpWide()) toggleHelp(false); });
 const songToast = () => { if (audio.playing) toast(`♪ NOW PLAYING\n${audio.title}`, 1800); };
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -693,6 +1095,14 @@ addEventListener('keydown', (e) => {
     if (c === 'KeyN') { audio.prev(); songToast(); return; }
     if (c === 'KeyP') { audio.toggle(); songToast(); return; }
     if (c === 'KeyL') { fileInput.click(); return; }
+    if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
+    if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
+    if (c === 'KeyT') { cycleSky(); return; }
+    if (c === 'KeyI') { toggleBag(); return; }
+  }
+  if (G.mode === 'bag') {
+    if (['Escape', 'KeyX', ...OK_KEYS].includes(c)) { toggleBag(false); e.preventDefault(); }
+    return;
   }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
@@ -730,6 +1140,12 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
+  if (a === 'sky') { cycleSky(); return; }
+  if (a === 'bag') { toggleBag(); return; }
+  if (a === 'help') {
+    if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
+    toggleHelp(); return;
+  }
   audio.init();
   if (a === 'play') audio.toggle();
   if (a === 'next') audio.next();
@@ -768,7 +1184,7 @@ function mouseFollowVec() {
     document.body.classList.add('follow');
   }
   const m = G.map, h = G.hero;
-  const wx = (r.x * DPR + camL) / Z, wy = (r.y * DPR + camT) / Z;
+  const wx = (r.x * VPC + camL) / Z, wy = (r.y * VPC + camT) / Z;
   const dx = wx - h.x, dy = wy - (h.y - 20 * m.hs);
   const d = Math.hypot(dx, dy);
   if (d < 10 * m.hs) return null;
@@ -840,7 +1256,8 @@ function animate(dt, sf) {
 function footstep() {
   const m = G.map, h = G.hero;
   audio.step(m.outdoor);
-  if (!m.outdoor) return;
+  if (m.outdoor && G.sky !== 'rain' && G.hero.frame === 1) dustPuff(h.x + (h.face === 2 ? 3 : h.face === 3 ? -3 : 0) * m.hs, h.y + m.hs);
+  if (!m.outdoor || G.sky !== 'rain') return;
   for (let i = 0; i < 5; i++) {
     G.splashes.push({ x: h.x + rnd(-4, 4) * m.hs, y: h.y + rnd(-1, 1) * m.hs, vx: rnd(-28, 28), vy: rnd(-55, -25), t: 0, life: rnd(0.22, 0.38) });
   }
@@ -874,10 +1291,44 @@ function updateNear(dt) {
 
 function updateTriggers() {
   const m = G.map, h = G.hero;
+  // the outdoor strips join at their left / right edges
+  if (m.edges && G.mode === 'play') {
+    const ex = 18 * S;
+    const side = h.x < ex ? 'left' : h.x > m.w - ex ? 'right' : null;
+    if (side && m.edges[side]) { crossSeam(m, side); return; }
+  }
   let hit = null;
   for (const tr of m.triggers) if (inRect(tr.rect, h.x, h.y)) hit = tr;
   if (!hit) { G.armed = true; return; }
   if (G.armed && G.mode === 'play') goTo(hit.to, hit.spawn, hit.face);
+}
+
+/** Carry the hero's height over a seam: piecewise-linear between the strips' matching row lines. */
+function seamY(y, from, to) {
+  if (y <= from[0]) return to[0] + (y - from[0]);
+  for (let i = 1; i < from.length; i++) {
+    if (y <= from[i]) { const k = (y - from[i - 1]) / Math.max(1, from[i] - from[i - 1]); return to[i - 1] + k * (to[i] - to[i - 1]); }
+  }
+  return to[to.length - 1];
+}
+/** The nearest walkable spot to (x, y), scanning up / down first and then inward. */
+function freeSpotNear(m, x, y, inward) {
+  const st = 3 * (m.heroH / 52);
+  for (let r = 0; r < 160; r++) {
+    for (const dy of r ? [r * st, -r * st] : [0]) {
+      for (let k = 0; k < 4; k++) {
+        const px = x + inward * k * 8 * st, py = y + dy;
+        if (py > 0 && py < m.h && !collides(m, px, py)) return { x: px, y: py };
+      }
+    }
+  }
+  return { x, y };
+}
+function crossSeam(m, side) {
+  const to = MAPS[m.edges[side]], h = G.hero;
+  const y = seamY(h.y, m.rows, to.rows);
+  const x = side === 'left' ? to.w - 34 * S : 34 * S;
+  goTo(to.id, freeSpotNear(to, x, y, side === 'left' ? -1 : 1), side === 'left' ? 2 : 3);
 }
 
 function updateCamera(dt, snap) {
@@ -886,8 +1337,8 @@ function updateCamera(dt, snap) {
   let tx = h.x, ty = h.y - 22 * m.hs;
   // let the map slide out from under the cassette HUD at the top edge
   let minY = -hudPad / Z;
-  const maxY = m.h + (36 * DPR) / Z;
-  if (G.chill) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
+  const maxY = m.h + (36 * VPC) / Z;
+  if (G.chill && G.chill.it.view !== false) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
   tx = m.w <= vw ? m.w / 2 : clamp(tx, vw / 2, m.w - vw / 2);
   ty = maxY - minY <= vh ? (minY + maxY) / 2 : clamp(ty, minY + vh / 2, maxY - vh / 2);
   const k = snap ? 1 : 1 - Math.exp(-dt * (G.chill ? 1.4 : 6));
@@ -923,7 +1374,7 @@ function updateLights(dt) {
       case 'bass': v = audio.playing ? 0.2 + 1.3 * G.bass : 0.12; break;
       default: break;
     }
-    L._v = v;
+    L._v = v * skyLightK(L, G.map);
   }
 }
 
@@ -935,13 +1386,14 @@ function updateCars(dt) {
   for (const c of G.cars) c.x += c.dir * c.v * dt;
   G.cars = G.cars.filter((c) => c.x > -c.len * 2 && c.x < m.w + c.len);
 }
-const CAR_COLORS = [['#ece6da', '#a8a298'], ['#c8283c', '#741222'], ['#26386a', '#121a36'], ['#b8bcc8', '#6a6e7a'], ['#e8b838', '#946a10'], ['#2a2a32', '#101014']];
 function spawnCar() {
   const m = G.map;
+  const cs = m.carTypes ? m.carTypes[(Math.random() * m.carTypes.length) | 0] : m.carSprite;
+  if (!cs || !cs.sprites) return;
   const lane = m.lanes[(Math.random() * m.lanes.length) | 0];
-  const cu = 2 * m.hs, len = 48 * cu;
-  const [b, s] = CAR_COLORS[(Math.random() * CAR_COLORS.length) | 0];
-  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, spr: makeCar(b, s, lane.dir > 0), len, cu };
+  const len = cs.len;
+  const vi = (Math.random() * cs.sprites.length) | 0;
+  const c = { x: lane.dir > 0 ? -len : m.w, y: lane.y, dir: lane.dir, v: rnd(150, 200) * m.hs, vi, len, cs };
   G.cars.push(c);
   const dy = Math.abs(G.hero.y - lane.y);
   const range = 260 * m.hs;
@@ -952,7 +1404,7 @@ function spawnCar() {
 }
 
 function initRain() {
-  const n = Math.round((W * H) / (DPR * DPR) / 1500);
+  const n = Math.round((W * H) / 650);
   G.rain = Array.from({ length: n }, () => newDrop(true));
 }
 function newDrop(init) {
@@ -963,7 +1415,7 @@ function newDrop(init) {
   };
 }
 function initGlass() {
-  const g = MAPS.home.windowGlass;
+  const g = G.map.windowGlass;
   G.glass = Array.from({ length: 22 }, () => ({ x: g.x + Math.random() * g.w, y: g.y + Math.random() * g.h, v: rnd(4, 26), len: (Math.random() * 3 + 1) | 0 }));
 }
 function burstNotes(n, x, y) {
@@ -979,31 +1431,32 @@ function updateFx(dt) {
   const m = G.map;
   // rain + ripples
   if (m.outdoor) {
-    for (const d of G.rain) {
+    if (G.sky === 'rain') for (const d of G.rain) {
       d.y += d.v * dt; d.x -= d.v * 0.22 * dt;
       if (d.y >= d.land) {
         if (G.ripples.length < 70 && (d.near || Math.random() < 0.5)) {
           const wx = (d.x + camL) / Z, wy = (d.land + camT) / Z;
-          for (const z of m.puddles) if (inRect(z, wx, wy)) { G.ripples.push({ x: wx, y: wy, t: 0, life: rnd(0.45, 0.8), r: rnd(2, 4.5) }); break; }
+          for (const z of m.puddleSpots) if (inSpot(z, wx, wy)) { G.ripples.push({ x: wx, y: wy, t: 0, life: rnd(0.45, 0.8), r: rnd(4, 8) }); break; }
         }
         Object.assign(d, newDrop(false));
       }
     }
-    // sea sparkles
+    if (G.sky === 'rain') spawnPuddleRipples(dt);
+    // sea glints
     const sea = m.sea;
     const vx0 = camL / Z, vy0 = camT / Z, vx1 = (camL + W) / Z, vy1 = (camT + H) / Z;
     const ix0 = Math.max(sea.x, vx0), iy0 = Math.max(sea.y, vy0), ix1 = Math.min(sea.x + sea.w, vx1), iy1 = Math.min(sea.y + sea.h, vy1);
     if (ix1 > ix0 && iy1 > iy0) {
-      const rate = 26 * ((ix1 - ix0) * (iy1 - iy0)) / (500 * 250);
+      const rate = 40 * ((ix1 - ix0) * (iy1 - iy0)) / (500 * 250);
       let n = rate * dt;
       while (n > 0) {
         if (Math.random() < n) {
-          G.sparkles.push({ x: rnd(ix0, ix1), y: rnd(iy0, iy1), t: 0, life: rnd(0.25, 0.9), w: (Math.random() * 3 + 1) | 0, c: ['#fff6d0', '#bfe8ff', '#ffe08a'][(Math.random() * 3) | 0] });
+          G.sparkles.push({ x: rnd(ix0, ix1), y: rnd(iy0, iy1), t: 0, life: rnd(0.2, 0.8), w: rnd(3, 11), h: Math.random() < 0.7 ? 1 : 2, c: ['#fff6d0', '#bfe8ff', '#ffe08a', '#dff4ff'][(Math.random() * 4) | 0] });
         }
         n -= 1;
       }
     }
-  } else {
+  } else if (m.windowGlass && G.sky === 'rain') {
     // window rain on the glass
     const g = m.windowGlass;
     for (const d of G.glass) {
@@ -1011,8 +1464,10 @@ function updateFx(dt) {
       if (Math.random() < dt * 0.5) d.v = rnd(4, 40);
       if (d.y > g.y + g.h) { d.y = g.y; d.x = g.x + Math.random() * g.w; }
     }
+  }
+  if (!m.outdoor) {
     // notes while music plays
-    if (audio.playing) {
+    if (audio.playing && m.noteSpots) {
       G.noteT -= dt;
       if (G.noteT <= 0) { G.noteT = rnd(0.35, 0.8) * (1.25 - G.bass * 0.6); burstNotes(1); }
     }
@@ -1055,21 +1510,37 @@ function update(dt) {
   updateLights(dt);
   updateCars(dt);
   updateFx(dt);
+  updateCast(dt);
+  updateParticles(dt);
+  G.idleT = G.hero.moving ? 0 : G.idleT + dt;
+  updateOverlays(dt);
   G.reel += dt * (audio.playing ? 7 : 0);
 }
 
 // ================================================================ render
-const wsx = (x) => Math.floor((x * Z) / K) * K - camL;  // world -> screen, snapped to the art-pixel grid
-const wsy = (y) => Math.floor((y * Z) / K) * K - camT;
+const wsx = (x) => Math.round(x * Z) - camL;  // world -> virtual pixel grid
+const wsy = (y) => Math.round(y * Z) - camT;
 
+const STARS = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random() * 6, Math.random() < 0.15]);
 function drawSky() {
   const h = -camT;
   const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, '#02030a');
-  g.addColorStop(0.65, '#0a1224');
-  g.addColorStop(1, '#1a3048');
+  const stops = G.sky === 'day' ? ['#5f9fd8', '#8ec3ea', '#cfe3ee'] : G.sky === 'clear' ? ['#03051a', '#0c1838', '#1c3658'] : ['#02030a', '#0a1224', '#1a3048'];
+  g.addColorStop(0, stops[0]);
+  g.addColorStop(0.65, stops[1]);
+  g.addColorStop(1, stops[2]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, h);
+  if (G.sky === 'clear') {
+    // stars: fixed to the sky, a few twinkling
+    for (const [sx, sy, ph, big] of STARS) {
+      const y = Math.round(sy * h * 0.9);
+      ctx.globalAlpha = 0.45 + 0.4 * Math.sin(G.t * 1.7 + ph) * (big ? 1 : 0.5);
+      ctx.fillStyle = big ? '#fff6d8' : '#c8d8ff';
+      ctx.fillRect(Math.round(sx * W), y, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawMoon() {
@@ -1095,28 +1566,140 @@ function drawMoon() {
 }
 
 function drawCar(c) {
-  const w = 48 * 2 * K, hgt = 18 * 2 * K;
-  ctx.drawImage(c.spr, wsx(c.x), wsy(c.y) - hgt, w, hgt);
+  const cs = c.cs;
+  const set = (G.sky === 'day' && cs.spritesDay) || cs.sprites;
+  c.spr = set[c.vi][c.dir > 0 ? 'right' : 'left'];
+  const x = Math.round(c.x * Z) - camL, top = Math.round(c.y * Z) - cs.foot - camT;
+  // faint mirror image on the wet asphalt
+  ctx.globalAlpha = G.sky === 'rain' ? 0.18 : 0.08;
+  ctx.setTransform(1, 0, 0, -0.5, x, top + cs.foot + Math.round(cs.foot * 0.5));
+  ctx.drawImage(c.spr, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(c.spr, x, top);
+}
+const carBox = (c) => [c.x, c.y - c.cs.foot / Z, c.x + c.len, c.y + 4];
+
+const heroBoxW = () => { const hs = G.map.hs, h = G.hero; return [h.x - HERO.FX * hs, h.y - (HERO.FY + 2) * hs, h.x + HERO.FX * hs, h.y + 2 * hs]; };
+
+// ---- light picked up by the hero (rim light + a touch of colour)
+const rimC = mk(HERO.W, HERO.H), rimX = rimC.getContext('2d');
+const rgbOf = (L) => L._rgb || (L._rgb = [parseInt(L.c.slice(1, 3), 16), parseInt(L.c.slice(3, 5), 16), parseInt(L.c.slice(5, 7), 16)]);
+function heroLight() {
+  const h = G.hero, m = G.map;
+  const cx = h.x, cy = h.y - 26 * m.hs;
+  let r = 0, g = 0, b = 0, dx = 0, dy = 0, tot = 0;
+  for (const L of m.lights) {
+    const v = L._v;
+    if (!(v > 0.02)) continue;
+    const ex = L.x - cx, ey = L.y - cy, d = Math.hypot(ex, ey);
+    const R = L.r * 1.15;
+    if (d > R) continue;
+    const k = (1 - d / R) * (1 - d / R) * v * L.i * (L.t === 'neon' ? 1.4 : 1);
+    const [cr, cg, cb] = rgbOf(L);
+    r += cr * k; g += cg * k; b += cb * k; tot += k;
+    if (d > 1) { dx += (ex / d) * k; dy += (ey / d) * k; }
+  }
+  if (tot < 0.04) return null;
+  const dl = Math.hypot(dx, dy) || 1;
+  return { c: `rgb(${Math.round(r / tot)},${Math.round(g / tot)},${Math.round(b / tot)})`, k: Math.min(1, tot), dx: dx / dl, dy: dy / dl };
 }
 
 function drawHero() {
+  const pose = heroPose();
+  if (pose) { drawPose(pose); return; }
   const h = G.hero;
   const fx = wsx(h.x), fy = wsy(h.y);
-  ctx.fillStyle = 'rgba(8,6,22,.4)';
-  if (!h.sit) {
-    ctx.fillRect(fx - 6 * K, fy - K, 12 * K, K);
-    ctx.fillRect(fx - 7 * K, fy, 14 * K, K);
-    ctx.fillRect(fx - 5 * K, fy + K, 10 * K, K);
-  }
   const col = h.moving ? h.frame : 0;
-  const bob = h.moving && (h.frame === 0 || h.frame === 2) ? -K : 0;
+  const up = h.moving && (h.frame === 0 || h.frame === 2);   // 1px walk bounce
+  const bob = up ? -1 : 0;
+  // pixel contact shadow (narrower while she is up in the air)
+  ctx.fillStyle = 'rgba(20,10,6,.42)';
+  const sy0 = h.sit ? fy - 2 : fy;
+  const sw = up ? 10 : 12;
+  ctx.fillRect(fx - sw / 2, sy0 - 1, sw, 1);
+  ctx.fillRect(fx - sw / 2 - 1, sy0, sw + 2, 1);
+  ctx.fillRect(fx - sw / 2 + 1, sy0 + 1, sw - 2, 1);
   const sx = col * HERO.W, sy = h.face * HERO.H;
-  if (h.sit) {
-    const cut = 40;
-    ctx.drawImage(heroSheet, sx, sy, HERO.W, cut, fx - HERO.FX * K, fy - (cut + 2) * K, HERO.W * K, cut * K);
-  } else {
-    ctx.drawImage(heroSheet, sx, sy, HERO.W, HERO.H, fx - HERO.FX * K, fy - HERO.FY * K + bob, HERO.W * K, HERO.H * K);
+  const cut = h.sit ? 40 : HERO.H;
+  const dx = fx - HERO.FX, dy = h.sit ? fy - cut - 2 : fy - HERO.FY + bob;
+  ctx.drawImage(heroSheet, sx, sy, HERO.W, cut, dx, dy, HERO.W, cut);
+  // rim light from the nearest lamps / neon
+  const L = heroLight();
+  if (L) {
+    rimX.globalCompositeOperation = 'source-over';
+    rimX.clearRect(0, 0, HERO.W, HERO.H);
+    rimX.drawImage(heroSheet, sx, sy, HERO.W, cut, 0, 0, HERO.W, cut);
+    rimX.globalCompositeOperation = 'source-in';
+    rimX.fillStyle = L.c; rimX.fillRect(0, 0, HERO.W, HERO.H);
+    // overall wash of the light colour
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.16 * L.k;
+    ctx.drawImage(rimC, 0, 0, HERO.W, cut, dx, dy, HERO.W, cut);
+    // keep only the edge that faces the light
+    rimX.globalCompositeOperation = 'destination-out';
+    rimX.drawImage(heroSheet, sx, sy, HERO.W, cut, -Math.round(L.dx * 1.4), -Math.round(L.dy * 1.4), HERO.W, cut);
+    ctx.globalAlpha = Math.min(0.9, 0.35 + 0.6 * L.k);
+    ctx.drawImage(rimC, 0, 0, HERO.W, cut, dx, dy, HERO.W, cut);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
   }
+}
+
+/** Draw one masked foreground piece exactly over the map. */
+function drawFg(pc) {
+  ctx.drawImage((G.sky === 'day' && pc.imgDay) || pc.img, pc.sx, pc.sy, pc.w, pc.h, pc.vx - camL, pc.vy - camT, pc.w, pc.h);
+}
+const overlaps = (pc, b) => pc.x < b[2] && pc.x + pc.ww > b[0] && pc.y < b[3] && pc.y + pc.wh > b[1];
+
+/** Hero, cars and every foreground piece standing in front of them, back to front. */
+function drawActors() {
+  const m = G.map;
+  drawDust();
+  // a pose placed off the hero's spot (petting a cat) sorts by where it is drawn
+  const actors = [{ y: G.pose && G.pose.y != null ? G.pose.y : G.hero.y, box: heroBoxW(), draw: drawHero }];
+  for (const c of G.cars) actors.push({ y: c.y, box: carBox(c), draw: () => drawCar(c) });
+  for (const n of m.cast || []) actors.push({ y: n.cy, box: npcBox(n), draw: () => drawNpc(n) });
+  const items = actors.slice();
+  for (const pc of m.fgPieces || []) {
+    for (const a of actors) {
+      if (pc.base > a.y && overlaps(pc, a.box)) { items.push({ y: pc.base + 0.01, draw: () => drawFg(pc) }); break; }
+    }
+  }
+  items.sort((a, b) => a.y - b.y);
+  for (const it of items) it.draw();
+}
+
+/**
+ * Wet-asphalt reflections: inside each puddle, rows of the lit frame above the
+ * puddle's mirror line are copied upside down, stretched and wobbled.
+ */
+function drawReflections() {
+  const m = G.map;
+  if (!m.puddleSpots) return;
+  let snap = false;
+  for (const s of m.puddleSpots) {
+    const cx = Math.round(s[0] * Z) - camL, cy = Math.round(s[1] * Z) - camT;
+    const rx = Math.max(3, Math.round(s[2] * Z)), ry = Math.max(2, Math.round(s[3] * Z));
+    if (cx + rx < 0 || cx - rx > W || cy + ry < 0 || cy - ry > H) continue;
+    if (!snap) { rcx.clearRect(0, 0, W, H); rcx.drawImage(vc, 0, 0); snap = true; }
+    const axis = Math.round(s[4] * Z) - camT;
+    for (let yy = cy - ry; yy <= cy + ry; yy++) {
+      if (yy < 0 || yy >= H) continue;
+      const e = (yy - cy) / ry;
+      const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - e * e)));
+      if (half < 1) continue;
+      const srcY = Math.round(axis - (yy - axis) * 0.62);
+      if (srcY < 0 || srcY >= H) continue;
+      const wob = Math.round(Math.sin(G.t * 2.4 + yy * 1.7) * 1.2);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (G.sky === 'day' ? 0.16 : 0.34) * (1 - e * e * 0.6);
+      const x0 = cx - half;
+      ctx.drawImage(rc, Math.max(0, x0 + wob), srcY, half * 2, 1, x0, yy, half * 2, 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 function renderLights() {
@@ -1126,7 +1709,7 @@ function renderLights() {
   const s = Z / K;
   lx.globalCompositeOperation = 'source-over';
   lx.globalAlpha = 1;
-  lx.fillStyle = `rgb(${m.ambient})`;
+  lx.fillStyle = `rgb(${ambientOf(m)})`;
   lx.fillRect(0, 0, LW, LH);
   lx.globalCompositeOperation = 'lighter';
   gx.globalCompositeOperation = 'source-over';
@@ -1152,10 +1735,11 @@ function renderLights() {
     }
   }
   // headlights
-  for (const c of G.cars) {
-    const hx = (c.dir > 0 ? c.x + c.len : c.x) * s - bx;
-    const hy = (c.y - 9 * c.cu) * s - by;
-    const tx = (c.dir > 0 ? c.x : c.x + c.len) * s - bx;
+  for (const c of G.sky === 'day' ? [] : G.cars) {
+    const cs = c.cs;
+    const hx = (c.dir > 0 ? c.x + c.len - cs.headX : c.x + cs.headX) * s - bx;
+    const hy = (c.y - cs.headY) * s - by;
+    const tx = (c.dir > 0 ? c.x + c.len - cs.tailX : c.x + cs.tailX) * s - bx;
     const Lb = c.len * 1.4 * s;
     lx.globalAlpha = 0.9;
     const ls = lightSprite('#fff0c8');
@@ -1169,7 +1753,7 @@ function renderLights() {
     gx.moveTo(hx, hy - 1); gx.lineTo(hx + c.dir * Lb, hy - Lb * 0.1);
     gx.lineTo(hx + c.dir * Lb, hy + Lb * 0.26); gx.lineTo(hx, hy + 1.5);
     gx.closePath(); gx.fill();
-    const hs = 6 * c.cu * s;
+    const hs = 16 * s;
     gx.drawImage(ls, hx - hs, hy - hs, hs * 2, hs * 2);
     gx.globalAlpha = 0.8;
     gx.drawImage(lightSprite('#ff2a2a'), tx - hs * 0.7, hy - hs * 0.7, hs * 1.4, hs * 1.4);
@@ -1186,14 +1770,14 @@ function renderLights() {
 function drawPost() {
   const m = G.map, t = G.t;
   const u = K;
-  if (m.outdoor && camT < 0) drawMoon();
+  if (m.outdoor && camT < 0 && G.sky === 'clear') drawMoon();
   ctx.globalCompositeOperation = 'lighter';
-  // sea sparkles
+  // sea glints: 1-2px horizontal flecks at the picture's own density
   for (const s of G.sparkles) {
     const k = s.t / s.life;
-    ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.9;
+    ctx.globalAlpha = (k < 0.3 ? k / 0.3 : (1 - k) / 0.7) * 0.85;
     ctx.fillStyle = s.c;
-    ctx.fillRect(wsx(s.x), wsy(s.y), s.w * u, u);
+    ctx.fillRect(mx(s.x), my(s.y), Math.max(1, Math.round(s.w * Z * (0.6 + 0.4 * Math.sin(k * Math.PI)))), 1);
   }
   // blinking beacons
   for (const L of m.lights) {
@@ -1203,17 +1787,22 @@ function drawPost() {
     ctx.fillRect(wsx(L.x) - u, wsy(L.y) - u, u * 2, u * 2);
   }
   ctx.globalCompositeOperation = 'source-over';
-  // ripples
+  // puddle ripples: two thin rings per drop, squashed into the ground plane
   ctx.fillStyle = '#c4d8ff';
+  const rp = Math.max(1, Math.round(Z));
   for (const r of G.ripples) {
     const k = r.t / r.life;
-    const rad = 1 + k * r.r;
-    ctx.globalAlpha = (1 - k) * 0.45;
-    const cx = wsx(r.x), cy = wsy(r.y);
-    const n = Math.max(8, Math.round(rad * 5));
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      ctx.fillRect(cx + Math.round(Math.cos(a) * rad * 1.7) * u, cy + Math.round(Math.sin(a) * rad * 0.7) * u, u, u);
+    for (let ring = 0; ring < 2; ring++) {
+      const kk = k - ring * 0.25;
+      if (kk <= 0) continue;
+      const rad = 1 + kk * r.r;
+      ctx.globalAlpha = (1 - k) * (ring ? 0.25 : 0.5);
+      const cx = mx(r.x), cy = my(r.y);
+      const n = Math.max(10, Math.round(rad * 2.4));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * rad * Z), Math.round(cy + Math.sin(a) * rad * 0.38 * Z), rp, rp);
+      }
     }
   }
   // splashes
@@ -1222,8 +1811,9 @@ function drawPost() {
     ctx.globalAlpha = (1 - s.t / s.life) * 0.85;
     ctx.fillRect(wsx(s.x), wsy(s.y), u, u);
   }
-  // glass rain (home)
-  if (!m.outdoor) {
+  if (!m.outdoor) drawHomeOverlays();
+  // rain running down the window glass
+  if (m.windowGlass && G.sky === 'rain') {
     ctx.fillStyle = '#b8c8ff';
     ctx.globalAlpha = 0.28;
     const hu = Math.max(1, Math.round(K / 2));
@@ -1237,11 +1827,11 @@ function drawPost() {
     if (n.t < 0) continue;
     const k = n.t / n.life;
     ctx.globalAlpha = k < 0.15 ? k / 0.15 : Math.max(0, (1 - k) / 0.85);
-    ctx.drawImage(n.spr, wsx(n.x), wsy(n.y), 5 * u, 6 * u);
+    ctx.drawImage(n.spr, wsx(n.x), wsy(n.y));
   }
   ctx.globalAlpha = 1;
   // rain (screen space)
-  if (m.outdoor) {
+  if (m.outdoor && G.sky === 'rain') {
     const ru = Math.max(1, Math.round(K / 2));
     for (const pass of [0, 1]) {
       ctx.fillStyle = pass ? 'rgba(214,228,255,.55)' : 'rgba(160,180,230,.28)';
@@ -1272,15 +1862,18 @@ function drawPost() {
     const by = cy - (6 + Math.round(Math.abs(Math.sin(mk2.t * 6)) * 2)) * u;
     ctx.fillRect(cx - u, by, 3 * u, u); ctx.fillRect(cx, by + u, u, u);
   }
-  // interact bubble above head
-  if (G.near && (G.mode === 'play')) {
+  drawTwinkles();
+  drawCastEmotes();
+  // interact bubble above head (talking to someone: the bubble sits over them instead)
+  if (G.near && G.mode === 'play' && !G.near.npc) {
     const h = G.hero;
-    const bmp = G.near.icon === '♪' ? BUBBLE_NOTE : BUBBLE_EXCLAIM;
+    const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm', 'roofDoor', 'roofGate'];
+    const PLACE = { gamecenter: 'bb_arcade', arcadeGame: 'bb_arcade', sento: 'bb_sento', bath: 'bb_sento', ramen: 'bb_ramen', ramenPrep: 'bb_ramen', roofStairs: 'bb_tower', tower: 'bb_tower' };
+    const bmp = PLACE[G.near.id] || (DOORS.includes(G.near.id) ? 'bb_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl');
+    const bc = sprCanvas(bmp), bw = bc.width, bh = bc.height;
     const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;
     const hop = Math.round(Math.abs(Math.sin(t * 6)) * 2);
-    const x = wsx(h.x) - 6 * u;
-    const y = wsy(h.y) - (HERO.FY + 13 + hop - pop) * u;
-    ctx.drawImage(bmp, x, y, 12 * u, 12 * u);
+    ctx.drawImage(bc, wsx(h.x) - (bw >> 1), wsy(h.y) - HERO.FY - bh - 1 - hop + pop);
   }
   // vignette
   ctx.drawImage(vignette, 0, 0);
@@ -1304,6 +1897,21 @@ function drawDebug() {
   }
 }
 
+/** Looping props: steam, ON AIR, level meters, coffee. Glowing ones go on top of the lighting. */
+function drawAnims(lit) {
+  for (const a of G.map.anims || []) {
+    const top = !!(a.glow || a.f[0].startsWith('fx_steam'));
+    if (top !== lit) continue;
+    if (a.music && !audio.playing) continue;
+    const n = a.f[Math.floor(G.t * a.fps) % a.f.length], [, , w, h] = SPR_ATLAS[n];
+    const x = wsx(a.x) - (w >> 1), y = wsy(a.y) - h;
+    if (x > W || y > H || x + w < 0 || y + h < 0) continue;
+    ctx.globalAlpha = (a.a ?? 1) * (lit && !a.glow && G.sky !== 'day' ? 0.75 : 1);
+    ctx.drawImage(sprCanvas(n), x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function render() {
   const m = G.map;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1315,19 +1923,18 @@ function render() {
   camL = Math.round(G.cam.x * Z - W / 2);
   camT = Math.round(G.cam.y * Z - H / 2);
   if (m.outdoor && camT < 0) drawSky();
-  if (m.pre) ctx.drawImage(m.pre, -camL, -camT);
-  else {
-    ctx.setTransform(Z, 0, 0, Z, -camL, -camT);
-    ctx.drawImage(m.image, 0, 0);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-  }
-  const hy = G.hero.y;
-  for (const c of G.cars) if (c.y <= hy) drawCar(c);
-  drawHero();
-  for (const c of G.cars) if (c.y > hy) drawCar(c);
+  ctx.drawImage(G.sky === 'day' ? m.vimgDay : m.vimg, -camL, -camT);
+  drawActors();
+  drawAnims(false);
   renderLights();
+  drawReflections();
+  drawAnims(true);
   drawPost();
   if (DEBUG) drawDebug();
+  if (window.Dbg && Dbg.on) Dbg.draw();
+  // blow the virtual frame up to the screen, pixel for pixel
+  screenCtx.imageSmoothingEnabled = false;
+  screenCtx.drawImage(vc, 0, 0, W * SC, H * SC);
 }
 
 // ================================================================ HUD canvases
@@ -1408,12 +2015,17 @@ function loop(now) {
 async function startGame() {
   if (G.mode !== 'title') return;
   audio.init();
+  audio.setRain(G.sky === 'rain', 0.05);
   audio.setOutdoor(G.map.outdoor, 0.05);
   audio.play(0);
   $('#title').classList.add('hide');
   G.mode = 'play';
   await wait(700);
-  await say(['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。']);
+  await say(bySky(
+    ['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。'],
+    ['深夜1時。窓の外は、しずかな星空。', '……少しだけ、夜の街を歩こうかな。'],
+    ['午後3時。窓の外は、いい天気。', '……少しだけ、街を歩こうかな。'],
+  ));
   toast(IS_PC
     ? '矢印キー / WASD：移動（Shiftではや歩き）\nクリック：そこへ歩く　長押し：カーソルの方へ\nSpace / Enter：しらべる・会話を送る'
     : '左下をドラッグ：移動\nマップをタップ：そこへ歩く\nCHECK：しらべる', 5200);
@@ -1422,18 +2034,25 @@ $('#title').addEventListener('click', startGame);
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
-  const [town, home, hero] = await Promise.all([loadImg(MAPS.town.img), loadImg(MAPS.home.img), loadImg('assets/hero_4x4.png')]);
-  MAPS.town.image = town; MAPS.town.w = town.width; MAPS.town.h = town.height;
-  MAPS.home.image = home; MAPS.home.w = home.width; MAPS.home.h = home.height;
-  try {
-    heroSheet = processHero(hero);
-  } catch (err) {
-    // file:// pages cannot read canvas pixels -> use the pre-processed sheet
-    heroSheet = await loadImg(HERO_SHEET_DATA);
-  }
+  const maps = Object.values(MAPS), n = maps.length;
+  const imgs = await Promise.all([
+    ...maps.map((m) => loadImg(m.img)), ...maps.map((m) => loadImg(m.fgImg)), loadImg('assets/hero_px.png'),
+    loadImg('assets/sprites_v2.png'),
+  ]);
+  maps.forEach((m, i) => {
+    m.vimg = imgs[i];
+    // world coordinates stay in the original picture's pixels (1752 x 2336 unless the map says)
+    m.w = m.w || 1752; m.h = m.h || 2336;
+    buildForeground(m, imgs[i + n]);
+  });
+  heroSheet = imgs[2 * n];
+  buildCarSprites(MAPS.town);
+  initCast(imgs[2 * n + 1]);
   resize();
-  const startMap = new URLSearchParams(location.search).get('map') === 'town' ? 'town' : 'home';
+  const q = new URLSearchParams(location.search).get('map');
+  const startMap = MAPS[q] ? q : 'home';
   setMap(startMap);
+  applySkyUi();
   const sp = G.map.start;
   G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0;
   updateCamera(0, true);
@@ -1442,7 +2061,7 @@ async function boot() {
   audio.onChange();
   requestAnimationFrame(loop);
   // expose for debugging
-  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render };
+  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag };
 }
 
 addEventListener('resize', () => resize());
