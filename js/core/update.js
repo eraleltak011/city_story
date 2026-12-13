@@ -43,8 +43,9 @@ const STRIDE = 8;
  */
 function stickSpeed(mag) {
   if (mag >= 0.86) return 1 + 0.4 * Math.min(1, (mag - 0.86) / 0.1);
-  const t = Math.max(0, Math.min(1, (mag - 0.15) / 0.55));
-  return 0.32 + 0.68 * t * t * (3 - 2 * t);
+  // a long, gentle low end (an eased curve, not a jump) so you can creep along a shelf
+  const t = Math.max(0, Math.min(1, (mag - 0.12) / 0.74));
+  return 0.14 + 0.86 * Math.pow(t, 1.6);
 }
 /** A long walk to somewhere picks up its pace; the last few steps slow back to a walk. */
 function pathPace(m, h) {
@@ -63,10 +64,12 @@ function updateHero(dt) {
     if (kv) { vx = kv.x; vy = kv.y; sf = run; if (G.path) { G.path = null; G.marker = null; G.pendingAct = null; } }
     else if (mf) { vx = mf.x; vy = mf.y; sf = mf.s * run; }
     else if (G.joy && G.joy.mag > 0) {
-      // the direction eases after the thumb, so small wobbles don't make the hero zigzag
-      const j = G.joy, k = 1 - Math.exp(-dt * 22);
-      j.sx = j.sx == null ? j.vx : j.sx + (j.vx - j.sx) * k;
-      j.sy = j.sy == null ? j.vy : j.sy + (j.vy - j.sy) * k;
+      // the direction eases after the thumb, so small wobbles don't make the hero zigzag;
+      // a real turn (more than ~75°: doubling back between shelves) is taken at once
+      const j = G.joy, k = 1 - Math.exp(-dt * (m.outdoor ? 22 : 32));
+      const sharp = j.sx == null || j.sx * j.vx + j.sy * j.vy < 0.26;
+      j.sx = sharp ? j.vx : j.sx + (j.vx - j.sx) * k;
+      j.sy = sharp ? j.vy : j.sy + (j.vy - j.sy) * k;
       const n = Math.hypot(j.sx, j.sy) || 1;
       vx = j.sx / n; vy = j.sy / n; sf = stickSpeed(j.mag);
     }
@@ -85,7 +88,8 @@ function updateHero(dt) {
           if (!G.path.length) arrive();
           h.moving = true;
           setFace(dx, dy);
-          animate(d / m.hs);
+          h.vx = dx / dt; h.vy = dy / dt;
+          animate(d / m.hs, dt);
           return;
         }
         G.stuck += dt;
@@ -108,9 +112,11 @@ function updateHero(dt) {
     }
     h.moving = prog > 0.01;
     G.pace = sf;
-    animate(h.moving ? prog / m.hs : 0);
+    h.vx = (h.x - ox) / dt; h.vy = (h.y - oy) / dt;
+    animate(h.moving ? prog / m.hs : 0, dt);
   } else {
     h.moving = false;
+    h.vx = 0; h.vy = 0;
     h.anim = 0; h.frame = 0;
   }
 }
@@ -132,11 +138,19 @@ function replanOrStop() {
   if (it && inZone(it, h.x, h.y)) { interact(it); return; }
   if (goal) cantReach(goal.x, goal.y);
 }
-/** Step the walk cycle by the distance really walked (hero px), so feet and footsteps match the speed. */
-function animate(dist) {
+/**
+ * Step the walk cycle by the distance really walked (hero px), so the feet
+ * never slide. Faster walking takes longer strides as well as quicker ones
+ * (like people do): a run is ~13 frames a second, not a frantic 20, and a
+ * slow creep takes short, unhurried steps.
+ */
+function animate(dist, dt) {
   const h = G.hero;
   if (!dist) { h.frame = 0; return; }
-  h.anim += dist / STRIDE;
+  const v = dt ? dist / dt : HERO_SPEED;
+  const stride = STRIDE * Math.max(0.6, Math.min(1.8, Math.pow(v / HERO_SPEED, 0.6)));
+  h.stepK = v / HERO_SPEED;
+  h.anim += dist / stride;
   const f = Math.floor(h.anim) % 4;
   if (f !== h.frame) {
     h.frame = f;
@@ -145,7 +159,10 @@ function animate(dist) {
 }
 function footstep() {
   const m = G.map, h = G.hero;
-  audio.step(m.outdoor);
+  // never two steps closer than a tenth of a second
+  if (G.t - (G.lastStep || 0) < 0.1) return;
+  G.lastStep = G.t;
+  audio.step(m.outdoor, h.stepK || 1);
   if (m.outdoor && !G.raining && G.hero.frame === 1) dustPuff(h.x + (h.face === 2 ? 3 : h.face === 3 ? -3 : 0) * m.hs, h.y + m.hs);
   if (!m.outdoor || !G.raining) return;
   for (let i = 0; i < 5; i++) {
@@ -185,7 +202,12 @@ const VERBS = {
   jukebox: '選曲', cafeTT: '選曲', smalltt: '選曲', dj: '選曲', boombox: '選曲', phone: '電話', bed: '寝る', bath: '入浴', milk: '飲む',
   scope: 'のぞく', tower: 'のぞく', arcadeGame: '遊ぶ', racing: '遊ぶ', claw: '遊ぶ', gacha: '回す', rhythm: '遊ぶ',
 };
-const verbFor = (it) => VERBS[it.id] || (it.npc ? '話す' : it.seat ? '座る' : 'しらべる');
+const verbFor = (it) => {
+  // a shop door that won't open now says so, before you press it
+  const place = typeof ENTRY_IT !== 'undefined' && Object.keys(ENTRY_IT).find((p) => ENTRY_IT[p] === it.id);
+  if (place && !Town.access(place).ok) return Town.access(place).kind === 'closed' ? '準備中' : '入れない';
+  return VERBS[it.id] || (it.npc ? '話す' : it.seat ? '座る' : 'しらべる');
+};
 
 function updateNear(dt) {
   const m = G.map, h = G.hero;
@@ -237,6 +259,18 @@ function updateCamera(dt, snap) {
   const m = G.map, h = G.hero;
   const vw = W / Z, vh = H / Z;
   let tx = h.x, ty = h.y - 22 * m.hs;
+  // out on the streets the camera looks a little ahead of where you are walking
+  const L = (G.lead = G.lead || { x: 0, y: 0 });
+  if (snap) { L.x = 0; L.y = 0; }
+  else {
+    const on = m.outdoor && Settings.get('lead') === 'on' && !G.chill && G.mode === 'play';
+    const gx = on ? clamp((h.vx || 0) * 0.5, -vw * 0.2, vw * 0.2) : 0;
+    const gy = on ? clamp((h.vy || 0) * 0.3, -vh * 0.1, vh * 0.1) : 0;
+    // eases out ahead as you set off, and drifts back (slower) when you stop
+    const kl = 1 - Math.exp(-dt * (gx || gy ? 1.8 : 1.1));
+    L.x += (gx - L.x) * kl; L.y += (gy - L.y) * kl;
+  }
+  tx += L.x; ty += L.y;
   // let the map slide out from under the cassette HUD at the top edge
   let minY = -hudPad / Z;
   const maxY = m.h + (36 * VPC) / Z;

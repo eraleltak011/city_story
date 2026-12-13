@@ -53,7 +53,7 @@ const CONTENT_FILES = [
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */
 /** Bump with each release so phones that cached old scripts fetch the new ones (index.html uses the same tag). */
-const BUILD = '20261215';
+const BUILD = '20261216';
 function loadContent(base) {
   const one = (src) => new Promise((res, rej) => {
     const s = document.createElement('script');

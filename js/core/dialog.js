@@ -42,7 +42,6 @@ const Dlg = {
     // read before, or text set to show at once: no typing out
     const again = Seen.has(this.full) && Settings.get('reread') === 'skip';
     this.el.classList.toggle('reread', again);
-    Seen.add(this.full);
     TalkLog.add(this.name, this.full);
     this.t0 = performance.now();
     if (again || Settings.cps() === Infinity) this.finish();
@@ -91,10 +90,12 @@ const Dlg = {
     if (performance.now() - (this.t0 || 0) < 180) return;
     if (this.shown) { if (fromAction) this.pick(this.sel); return; }
     audio.click();
+    Seen.add(this.full);   // read: the player sent it on
     this.nextPage();
   },
   pick(i) {
     const c = this.choices[i];
+    Seen.add(this.full);   // answered, so read
     if (i === this.choices.length - 1) audio.cancel(); else audio.select();
     if (c && c.now) c.now();
     this.close(i);

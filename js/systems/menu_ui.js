@@ -94,7 +94,7 @@ const Menu = {
         <button data-a="help">操作ガイド</button><button data-a="time">時間と天気</button>
         <button data-a="load">音源を読み込む</button><button data-a="prev">◀◀ 前の曲</button>
       </div>
-      <h3>移動とカメラ</h3>${row('walk')}${row('stick')}${row('cam')}
+      <h3>移動とカメラ</h3>${row('walk')}${row('stick')}${row('cam')}${row('lead')}
       <h3>会話</h3>${row('text')}${row('reread')}
       <h3>時の流れ</h3><div class="row"><div class="opts">${Object.keys(Clock.SPEEDS).map((s) => `<button data-s="${s}" class="${s === Clock.speed ? 'on' : ''}">${Clock.SPEED_NAMES[s]}</button>`).join('')}</div></div>
       <p class="note">「止める」なら散歩モード。時間は進みません。</p>

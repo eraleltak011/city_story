@@ -605,8 +605,10 @@ class AudioEngine {
       }
     }
   }
-  step(outdoor) {
+  /** A footstep; k: how fast you are going (1 = a walk), a run lands a little harder. */
+  step(outdoor, k = 1) {
     if (!this.ctx) return;
+    const loud = Math.max(0.7, Math.min(1.3, 0.85 + 0.15 * k));
     const c = this.ctx, t = c.currentTime;
     const n = this.noise(t, 0.08);
     const f = c.createBiquadFilter();
@@ -614,7 +616,7 @@ class AudioEngine {
     f.frequency.value = outdoor ? 2600 + Math.random() * 800 : 700;
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(outdoor ? 0.08 : 0.11, t + 0.004);
+    g.gain.exponentialRampToValueAtTime((outdoor ? 0.08 : 0.11) * loud, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + (outdoor ? 0.07 : 0.04));
     n.connect(f); f.connect(g); g.connect(this.sfx);
   }

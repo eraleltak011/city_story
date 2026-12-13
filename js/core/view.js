@@ -11,8 +11,7 @@ function resize() {
   // the camera setting stands back from the close view; on sharp (2x, 3x) screens
   // the scale needn't be a whole number, so the step can be exactly what was asked
   viewZoom = Settings.zoom(G.map ? G.map.outdoor : true);
-  const sc = DW / (VIRTUAL_W * viewZoom);
-  SC = viewZoom !== 1 && DPR >= 2 ? Math.max(1, sc) : Math.max(1, Math.round(sc));
+  SC = pickScale(DW, DPR, viewZoom);
   W = Math.ceil(DW / SC); H = Math.ceil(DH / SC);
   vc.width = W; vc.height = H;
   VPC = DPR / SC;
@@ -29,6 +28,24 @@ function resize() {
 }
 
 let viewZoom = 1;
+/**
+ * Device px per virtual px. The close view is a whole number (crisp, as it
+ * always was). Wider views on sharp screens (2x, 3x) use the exact fraction:
+ * a pixel being 3 or 4 device px wide can't be seen there. On a 1x screen
+ * that difference would show, so it stays a whole number: the nearest that
+ * isn't much wider than asked (the step between whole numbers is big there,
+ * so a wider setting may look the same as the close one).
+ */
+function pickScale(DW, DPR, zoom) {
+  const near = Math.max(1, Math.round(DW / VIRTUAL_W));
+  if (zoom === 1) return near;
+  const sc = DW / (VIRTUAL_W * zoom);
+  if (DPR >= 2) return Math.max(1, sc);
+  const want = VIRTUAL_W * zoom;
+  let best = near;
+  for (let s = near; s >= 1; s--) if (DW / s <= want * 1.15) best = s;
+  return best;
+}
 /** After a map change: refit if this kind of place wants another camera distance. */
 function fitView() {
   if (Settings.zoom(G.map.outdoor) !== viewZoom) resize();

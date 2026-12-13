@@ -18,6 +18,8 @@ const ENTRY_IT = { home: 'apt', records: 'records', cafe: 'cafe', diner: 'diner'
 /** Places reached through another place. */
 const PLACE_VIA = { rooftop: { in: 'studio', it: 'roofStairs' } };
 const EXIT_IT = ['exit', 'door', 'roofDoor'];
+/** What it takes to get in, besides opening hours. */
+const ENTRY_NEEDS = { rooftop: { item: 'pass', why: 'ゲストパスがないと上がれない（関係者以外立入禁止）' } };
 
 const Town = {
   _streets: null, _places: null,
@@ -49,6 +51,16 @@ const Town = {
     return (this._places = out);
   },
   place(id) { return this.places().find((p) => p.id === id); },
+  /** Can you go in right now? { ok } or { ok: false, kind: 'closed' | 'locked', why }. */
+  access(id, min = Clock.min) {
+    const P = this.place(id), m = MAPS[id];
+    if (!P || !m) return { ok: false, kind: 'unknown', why: '場所がわからない' };
+    if (P.via) { const host = this.access(P.via.in, min); if (!host.ok) return host; }
+    if (!Hours.isOpen(m, min)) return { ok: false, kind: 'closed', why: `準備中（営業時間 ${Hours.label(m)}）` };
+    const need = ENTRY_NEEDS[id];
+    if (need && !hasItem(need.item)) return { ok: false, kind: 'locked', why: need.why };
+    return { ok: true };
+  },
   /** Which street you are on, or the street outside the room you are in. */
   streetOf(id) {
     if (this.isStreet(id)) return id;
@@ -60,30 +72,43 @@ const Town = {
 const Guide = {
   dest: null,      // a place id
   auto: false,     // walking there by itself
+  tries: 0,        // fresh starts after an interruption, on this map
   set(id) {
-    this.dest = id; this.auto = false;
+    this.dest = id; this.auto = false; this.tries = 0;
     this.paint();
-    if (G.map && G.map.id === id) this.arrive();
+    if (G.map && G.map.id === id) { this.arrive(); return; }
+    // say up front if it can't be entered now; the guide still leads to its door
+    const a = Town.access(id);
+    if (!a.ok) toast(`${Town.name(id)}：${a.why}\n入口の前まで案内します`, 2600);
   },
   clear() { this.dest = null; this.auto = false; this.paint(); },
   /** Any walking of your own takes the wheel back (the destination stays). */
   manual() { if (this.auto) { this.auto = false; this.paint(); } },
+  /** Stop walking by itself, saying why. */
+  halt(msg) { this.auto = false; this.paint(); if (msg) toast(msg, 2400); },
   arrive() {
     const id = this.dest;
     this.dest = null; this.auto = false;
     this.paint();
     if (id) toast(`${Town.name(id)} に着いた`, 1600);
   },
-  /** The next place to head for on this map: { x, y, it?, edge? }, or null. */
+  /**
+   * The next place to head for on this map: { x, y, it?, edge?, blocked? }, or null.
+   * blocked: the way in is shut (hours, a pass): go to the door, don't try it.
+   */
   hop() {
     const m = G.map, dest = this.dest;
     if (!dest || !m) return null;
     const P = Town.place(dest);
     if (!P) return null;
+    const door = (it, x, y, target) => {
+      const a = Town.access(target);
+      return a.ok ? { x, y, it } : { x, y, blocked: a };
+    };
     // through another place first (the roof: up the studio's stairs)
     if (P.via && m.id === P.via.in) {
       const it = m.interact.find((i) => i.id === P.via.it);
-      return it ? { x: it.spot.x, y: it.spot.y, it } : null;
+      return it ? door(it, it.spot.x, it.spot.y, dest) : null;
     }
     const target = P.via ? P.via.in : dest;
     if (!Town.isStreet(m.id)) {
@@ -96,9 +121,9 @@ const Guide = {
     const tp = Town.place(target), streets = Town.streets();
     if (tp.street === m.id) {
       const it = m.interact.find((i) => i.id === ENTRY_IT[target]);
-      if (it) return { x: it.spot.x, y: it.spot.y, it };
+      if (it) return door(it, it.spot.x, it.spot.y, target);
       const t = (m.triggers || []).find((tr) => tr.to === target);
-      return t ? { x: t.rect.x + t.rect.w / 2, y: t.rect.y + t.rect.h / 2 } : { x: tp.x, y: tp.y };
+      return door(null, t ? t.rect.x + t.rect.w / 2 : tp.x, t ? t.rect.y + t.rect.h / 2 : tp.y, target);
     }
     const right = streets.indexOf(tp.street) > streets.indexOf(m.id);
     return { x: right ? m.w - 6 * S : 6 * S, y: G.hero.y, edge: right ? 'right' : 'left' };
@@ -110,15 +135,36 @@ const Guide = {
     if (!hp) return;
     this.auto = true;
     this.paint();
-    if (hp.it) approach(hp.it);
+    if (hp.blocked) {
+      // already at the shut door: say so now
+      if (this.near(hp)) { this.explain(hp); return; }
+      walkTo(hp.x, hp.y, null, true);
+    } else if (hp.it) approach(hp.it);
     else walkTo(hp.x, hp.y, null, true);
-    if (!G.path && !G.pendingAct) { this.auto = false; this.paint(); }
+    if (!G.path && !G.pendingAct) this.halt('案内を止めました（道がふさがっているみたい）');
   },
+  near(hp) { return Math.hypot(hp.x - G.hero.x, hp.y - G.hero.y) < 40 * G.map.hs; },
+  explain(hp) { this.halt(`${Town.name(this.dest)}：${hp.blocked.why}`); },
   onMap() {
     if (!this.dest) return;
+    this.tries = 0;
     if (G.map.id === this.dest) { this.arrive(); return; }
     this.paint();
     if (this.auto) setTimeout(() => { if (this.auto && G.mode === 'play') this.go(); }, 160);
+  },
+  /**
+   * Walking by itself but standing still: it got to a shut door (say why),
+   * or something cut in (a talk, the weather repainting the town, a passer-by
+   * in the way): start again from where it stands, twice, then hand back.
+   */
+  watch() {
+    if (!this.auto || G.mode !== 'play' || G.path || G.acting) { this.idle = 0; return; }
+    if ((this.idle = (this.idle || 0) + 1) < 20) return;
+    this.idle = 0;
+    const hp = this.hop();
+    if (hp && hp.blocked && this.near(hp)) { this.explain(hp); return; }
+    if (this.tries++ < 2) { this.go(); return; }
+    this.halt('案内を止めました（道がふさがっているみたい）');
   },
 
   // ---- on screen: a chip under the HUD and an arrow to the next hop
@@ -150,10 +196,7 @@ const Guide = {
   frame() {
     if (!this.chip) { this.init(); this.paint(); }
     const a = this.arrow;
-    // walking by itself, but it stopped (a dialog was turned down, the way was blocked): hand back
-    if (this.auto && G.mode === 'play' && !G.path && !G.pendingAct && !G.acting) {
-      if ((this.idle = (this.idle || 0) + 1) > 20) this.manual();
-    } else this.idle = 0;
+    this.watch();
     const hp = G.mode === 'play' || G.mode === 'transition' ? this.hop() : null;
     // none, or you are standing right at it (the action button says what to do)
     if (!hp || (!hp.edge && Math.hypot(hp.x - G.hero.x, hp.y - G.hero.y) < 40 * G.map.hs)) { a.hidden = true; return; }
@@ -226,7 +269,7 @@ const TownMap = {
     el.querySelector('.strip').innerHTML = streets.map((sid) => {
       const m = MAPS[sid];
       const doors = places.filter((p) => p.street === sid && !p.via).map((p) => {
-        const cls = [p.id === Guide.dest ? 'dest' : '', Visits.has(p.id) ? 'seen' : '', Hours.isOpen(MAPS[p.id]) ? '' : 'shut'].join(' ');
+        const cls = [p.id === Guide.dest ? 'dest' : '', Visits.has(p.id) ? 'seen' : '', Town.access(p.id).ok ? '' : 'shut'].join(' ');
         return `<i class="door ${cls}" style="left:${((p.x / m.w) * 100).toFixed(1)}%"></i>`;
       }).join('');
       const me = sid === street ? `<i class="me" style="left:${(((sid === here ? G.hero.x : Town.place(here).x) / m.w) * 100).toFixed(1)}%"></i>` : '';
@@ -235,11 +278,14 @@ const TownMap = {
     // the places, street by street
     el.querySelector('.list').innerHTML = streets.map((sid) => {
       const rows = places.filter((p) => p.street === sid).map((p) => {
-        const m = MAPS[p.id], open = Hours.isOpen(m), hrs = Hours.label(m) || (p.id === 'home' ? '' : '24時間');
+        const m = MAPS[p.id], acc = Town.access(p.id), hrs = Hours.label(m) || (p.id === 'home' ? '' : '24時間');
         const seen = Visits.has(p.id);
-        const st = p.id === here ? '<em class="now">いまここ</em>' : `<em class="${open ? 'open' : 'shut'}">${open ? '営業中' : '準備中'}</em>`;
-        return `<li class="${p.id === here ? 'here' : ''}${p.id === Guide.dest ? ' dest' : ''}">
-          <button class="pl" data-go="${p.id}"><b>${p.via ? '└ ' : ''}${Town.name(p.id)}</b>${seen ? '' : '<i class="new">未訪問</i>'}<small>${hrs}</small></button>
+        const label = acc.ok ? '営業中' : acc.kind === 'closed' ? '準備中' : '入れない';
+        const st = p.id === here ? '<em class="now">いまここ</em>' : `<em class="${acc.ok ? 'open' : 'shut'}">${label}</em>`;
+        // why you can't go in, in place of the hours (a pass, not a time, is what is missing)
+        const sub = acc.ok || acc.kind === 'closed' ? hrs : acc.why;
+        return `<li class="${p.id === here ? 'here' : ''}${p.id === Guide.dest ? ' dest' : ''}${acc.ok ? '' : ' shut'}">
+          <button class="pl" data-go="${p.id}"><b>${p.via ? '└ ' : ''}${Town.name(p.id)}</b>${seen ? '' : '<i class="new">未訪問</i>'}<small>${sub}</small></button>
           ${st}<button class="w" data-go="${p.id}" data-walk="1" aria-label="${Town.name(p.id)}へ歩く">歩く</button></li>`;
       }).join('');
       return `<section class="${sid === street ? 'cur' : ''}"><h3>${Town.name(sid)}${sid === here ? ' <em class="now">いまここ</em>' : ''}</h3><ul>${rows}</ul></section>`;

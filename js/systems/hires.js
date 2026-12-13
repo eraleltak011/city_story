@@ -20,23 +20,32 @@ const HiRes = {
     if (!id || !HIRES[kind] || !HIRES[kind].has(id)) return null;
     return `assets/hires/${kind}/${id}${small ? '_s' : ''}.png?v=${typeof BUILD !== 'undefined' ? BUILD : 0}`;
   },
-  /** A loaded picture, or null while it is still on its way (then `ready` runs once it is in). */
-  get(kind, id, small, ready) {
+  RETRY_MS: 4000,
+  /**
+   * A loaded picture, or null while it is still on its way (then `ready` runs
+   * once it is in). One waiting callback per owner (the element showing it),
+   * so repainting while it loads doesn't pile callbacks up. A picture that
+   * failed is forgotten, callbacks and all; asked for again after a few
+   * seconds, it is fetched afresh (until then the sprite stands in).
+   */
+  get(kind, id, small, ready, owner) {
     const url = this.url(kind, id, small);
     if (!url || typeof Image === 'undefined') return null;
     let e = this.imgs.get(url);
+    if (e && e.bad && this.now() - e.failedAt >= this.RETRY_MS) { this.imgs.delete(url); e = null; }
     if (!e) {
-      e = { img: new Image(), ok: false, wait: [] };
+      e = { img: new Image(), ok: false, bad: false, failedAt: 0, wait: new Map() };
       e.img.decoding = 'async';
-      e.img.onload = () => { e.ok = true; for (const f of e.wait.splice(0)) f(e.img); };
-      e.img.onerror = () => { e.wait.length = 0; };
+      e.img.onload = () => { e.ok = true; const w = [...e.wait.values()]; e.wait.clear(); for (const f of w) f(e.img); };
+      e.img.onerror = () => { e.bad = true; e.failedAt = this.now(); e.wait.clear(); };
       e.img.src = url;
       this.imgs.set(url, e);
     }
     if (e.ok) return e.img;
-    if (ready) e.wait.push(ready);
+    if (ready && !e.bad) e.wait.set(owner || ready, ready);
     return null;
   },
+  now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   /** Start fetching a few (the next sleeves in the crate, a face about to speak). */
   warm(kind, ids, small) { for (const id of ids) this.get(kind, id, small); },
 };
@@ -53,7 +62,7 @@ function showSleeve(box, id, { small = false, dark = false } = {}) {
   let img = box.querySelector('img'), cv = box.querySelector('canvas');
   box.classList.toggle('dark', !!dark);
   box.dataset.rec = id || '';
-  const pic = spr && HiRes.get('rec', spr, small, () => { if (box.dataset.rec === id) showSleeve(box, id, { small, dark }); });
+  const pic = spr && HiRes.get('rec', spr, small, () => { if (box.dataset.rec === id) showSleeve(box, id, { small, dark }); }, box);
   if (pic) {
     if (!img) { img = document.createElement('img'); img.alt = ''; img.draggable = false; box.appendChild(img); }
     img.src = pic.src; img.hidden = false;

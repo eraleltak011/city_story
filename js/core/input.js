@@ -43,7 +43,7 @@ function updateJoy(rec) {
     dx = rec.x - j.ox; dy = rec.y - j.oy; d = Math.hypot(dx, dy);
   }
   const mag = Math.min(1, d / R);
-  if (mag < 0.15) { j.mag = 0; j.vx = 0; j.vy = 0; j.sx = null; j.sy = null; }
+  if (mag < 0.12) { j.mag = 0; j.vx = 0; j.vy = 0; j.sx = null; j.sy = null; }
   else {
     // any direction, pulled gently onto the 8 main ones (straight streets stay straight);
     // or the 8 alone if you prefer

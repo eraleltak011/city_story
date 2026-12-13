@@ -53,29 +53,72 @@ test('town: the streets join west to east, every room has a door on one', () => 
   }
 });
 
-test('guide: from every map, the hops lead to every place', () => {
+// (walking the guide's routes for real: tests/guide.test.mjs)
+
+test('the speed of time you chose survives a reload and "はじめから"', () => {
   const W = world();
-  const MAPS = W.g('MAPS'), places = W.g('Town.places()');
-  const streets = W.g('Town.streets()');
-  const hopTo = (from, dest) => {
-    W.g(`G.map = MAPS['${from}']; G.hero = { x: MAPS['${from}'].w / 2, y: 900 }; Guide.dest = '${dest}'`);
-    return W.g('Guide.hop()');
-  };
-  for (const from of Object.keys(MAPS)) {
-    for (const p of places) {
-      if (p.id === from) continue;
-      // follow the hops like the hero would, map by map
-      let at = from, steps = 0;
-      while (at !== p.id && steps++ < 12) {
-        const hp = hopTo(at, p.id);
-        assert.ok(hp, `${at} -> ${p.id}: no way on`);
-        if (hp.edge) at = MAPS[at].edges[hp.edge];
-        else if (hp.it && hp.it.id === 'roofStairs') at = 'rooftop';
-        else if (!streets.includes(at)) at = W.g(`Town.place('${at}').street`);
-        else at = W.g(`Town.place('${p.id}').via ? Town.place('${p.id}').via.in : '${p.id}'`);
-        assert.ok(at, `${from} -> ${p.id}: lost`);
-      }
-      assert.equal(at, p.id, `${from} -> ${p.id}`);
+  W.g("Settings.v.clock = 'fast'; Settings.store()");
+  // a new page: settings are read again, then a new game finds no save
+  W.g("Settings.v = {}; Settings.load(); Save.wipe(); Save.load()");
+  assert.equal(W.g('Settings.v.clock'), 'fast', 'Settings.load brings the clock choice back');
+  assert.equal(W.g('Clock.speed'), 'fast', 'a new game starts at that speed');
+  // a saved game keeps its own speed
+  W.g("Clock.speed = 'slow'; Save.write(); Clock.speed = 'rapid'; Save.load()");
+  assert.equal(W.g('Clock.speed'), 'slow');
+});
+
+test('nothing is saved while the title screen is up', () => {
+  const W = world();
+  W.g("Save.wipe(); Save.live = false; Visits.add('home'); Save.soon(); Save.write()");
+  assert.equal(W.g('Save.exists()'), false, 'no save written before the game starts');
+  W.g('Save.live = true; Save.write()');
+  assert.equal(W.g('Save.exists()'), true);
+});
+
+test('close-ups: a failed load is tried again later, and waiting callbacks do not pile up', () => {
+  const made = [];
+  class FakeImage { constructor() { made.push(this); } set src(v) { this._src = v; } get src() { return this._src; } }
+  const W = loadWorld({ extra: ['js/systems/hires.js'], globals: { Image: FakeImage } });
+  W.g('var __t = 0; HiRes.now = () => __t');
+  const H = W.g('HiRes');
+  const calls = [];
+  const owner = {};
+  for (let i = 0; i < 5; i++) H.get('face', 'pt_owner', false, () => calls.push(i), owner);
+  assert.equal(made.length, 1, 'one request while loading');
+  assert.equal(W.g('[...HiRes.imgs.values()][0].wait.size'), 1, 'one callback per owner');
+  made[0].onerror();
+  assert.equal(H.get('face', 'pt_owner', false, () => calls.push('x'), owner), null);
+  assert.equal(made.length, 1, 'not hammered right after failing');
+  assert.equal(W.g('[...HiRes.imgs.values()][0].wait.size'), 0, 'callbacks dropped on failure');
+  W.g('__t = HiRes.RETRY_MS + 1');
+  H.get('face', 'pt_owner', false, () => calls.push('retry'), owner);
+  assert.equal(made.length, 2, 'fetched again after a while');
+  made[1].onload();
+  assert.deepEqual(calls, ['retry'], 'only the live callback runs');
+  assert.ok(H.get('face', 'pt_owner', false), 'and the picture is there now');
+});
+
+test('the talk log is kept with the save (and starts over with a new game)', () => {
+  const W = world();
+  W.g("TalkLog.add('店主', '「いらっしゃい」'); TalkLog.add('', 'しずかな夜だ。'); Save.write()");
+  W.g('TalkLog.lines = []; Save.load()');
+  assert.deepEqual(W.g('TalkLog.lines.map((l) => l.text)'), ['「いらっしゃい」', 'しずかな夜だ。']);
+  W.g('Save.wipe(); Save.load()');
+  assert.equal(W.g('TalkLog.lines.length'), 0);
+});
+
+test('camera scale: crisp whole numbers on 1x screens, the asked width on 2x / 3x', () => {
+  const W = loadWorld({ extra: ['js/core/view.js'], globals: { VIRTUAL_W: 240 } });
+  const pick = W.g('pickScale');
+  const view = (cssW, dpr, zoom) => Math.ceil((cssW * dpr) / pick(cssW * dpr, dpr, zoom));
+  for (const cssW of [375, 390]) {
+    for (const dpr of [2, 3]) {
+      assert.ok(Math.abs(view(cssW, dpr, 1.25) - 300) <= 1, `${cssW}@${dpr}x: mid is 300 wide`);
+      assert.ok(Math.abs(view(cssW, dpr, 1.4) - 336) <= 1, `${cssW}@${dpr}x: far is 336 wide`);
+    }
+    for (const zoom of [1, 1.25, 1.4]) {
+      assert.equal(pick(cssW, 1, zoom) % 1, 0, `${cssW}@1x: a whole-number scale`);
+      assert.ok(view(cssW, 1, zoom) <= 240 * zoom * 1.15 + 1 || zoom === 1, `${cssW}@1x zoom ${zoom}: not much wider than asked`);
     }
   }
 });

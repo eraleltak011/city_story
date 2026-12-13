@@ -12,6 +12,8 @@ const Save = {
   parts: {},
   timer: null,
   lastWrite: 0,
+  /** Writes are held while the title screen is up (boot turns this off until you start). */
+  live: true,
 
   /** A system's slice of the save: save() -> JSON-able, load(data) restores it (data may be undefined). */
   part(name, io) {
@@ -49,6 +51,7 @@ const Save = {
   },
   write() {
     clearTimeout(this.timer); this.timer = null;
+    if (!this.live) return false;
     try {
       localStorage.setItem(this.KEY, JSON.stringify(this.collect()));
       for (const k of this.LEGACY) localStorage.removeItem(k);
@@ -58,7 +61,7 @@ const Save = {
   },
   /** Coalesce bursts of changes into one write. */
   soon(ms = 800) {
-    if (this.timer) return;
+    if (this.timer || !this.live) return;
     this.timer = setTimeout(() => this.write(), ms);
   },
   wipe() {

@@ -10,6 +10,8 @@ const SETTING_DEFS = {
   stick: { name: 'スティック', opts: { free: '360°', eight: '8方向' }, def: 'free' },
   // how far the camera stands back, on the streets (rooms a little)
   cam: { name: 'カメラ', opts: { near: '近い', mid: 'ふつう', far: '広い' }, def: 'mid' },
+  // on the streets, the camera leads a little in the direction you walk
+  lead: { name: '先読み', opts: { on: 'する', off: 'しない' }, def: 'on' },
   text: { name: '文字の速さ', opts: { slow: 'ゆっくり', normal: 'ふつう', fast: 'はやい', instant: '一瞬' }, def: 'normal' },
   // pages you have read before show at once
   reread: { name: '既読の会話', opts: { skip: '一瞬で表示', same: 'ふつう' }, def: 'skip' },
@@ -36,6 +38,8 @@ const Settings = {
     try { d = JSON.parse(localStorage.getItem(this.KEY) || 'null'); } catch (e) { /* ignore */ }
     if (!d) return;
     for (const k of Object.keys(SETTING_DEFS)) if (d[k] in SETTING_DEFS[k].opts) this.v[k] = d[k];
+    // the speed of time you last chose (Clock knows which ones exist)
+    if (typeof d.clock === 'string' && typeof Clock !== 'undefined' && Clock.SPEEDS[d.clock] != null) this.v.clock = d.clock;
     for (const k of Object.keys(VOLUME_DEFS)) if (d.vol && typeof d.vol[k] === 'number') this.vol[k] = Math.max(0, Math.min(1, d.vol[k]));
   },
   store() {
@@ -79,6 +83,8 @@ const Visits = {
 Save.part('visits', { save: () => [...Visits.set], load: (d) => { Visits.set = new Set(Array.isArray(d) ? d : []); } });
 
 // ---- what was said lately (the menu shows it)
+// Kept with the save: after a restart you can still look back at the last
+// 80 lines; "はじめから" starts a new log along with the new game.
 const TalkLog = {
   lines: [],
   MAX: 80,
@@ -89,3 +95,7 @@ const TalkLog = {
     if (this.lines.length > this.MAX) this.lines.shift();
   },
 };
+Save.part('talklog', {
+  save: () => TalkLog.lines,
+  load: (d) => { TalkLog.lines = Array.isArray(d) ? d.filter((l) => l && typeof l.text === 'string').slice(-TalkLog.MAX) : []; },
+});

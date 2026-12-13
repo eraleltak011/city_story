@@ -114,6 +114,7 @@ async function startGame() {
   $('#title').classList.add('hide');
   G.mode = 'play';
   G.started = true;
+  Save.live = true;
   await wait(700);
   if (G.continued) {
     await say([`${Clock.dateLabel()}、${Clock.speakTime()}。`, bySky('雨の音と、ラジオの声。', 'しずかな夜。ラジオの声だけが聞こえる。', '窓の外は、いい天気。', '窓の外は、しとしと雨。'), '……さて、どこへ行こうかな。']);
@@ -140,6 +141,8 @@ $('#title').addEventListener('click', (e) => {
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
+  // looking at the title screen saves nothing: the first write is when you start
+  Save.live = false;
   G.continued = Save.load();
   const q = new URLSearchParams(location.search).get('map');
   const startMap = MAPS[q] ? q : G.resume ? G.resume.map : 'home';

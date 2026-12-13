@@ -30,7 +30,7 @@ function paintFace(box, name, text, opts, mood) {
   const later = () => { if (+box.dataset.n === token) paintFace(box, name, text, opts, mood); };
   /** A close-up if it is here, else the pixel sprite until it is. */
   const face = (kind, id, small, sprite) => {
-    const pic = HiRes.get(kind, id, small, later);
+    const pic = HiRes.get(kind, id, small, later, box);
     if (pic) { showImg(pic.src); return; }
     showCv();
     if (sprite) sprite();
