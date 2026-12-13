@@ -163,6 +163,29 @@ CELLS.push(['fx_onair1', 'animated_props_neon_eq', 508, 930, 836, 1105, K_FX, { 
 [[150, 355], [435, 635], [715, 920], [995, 1200]].forEach(([x0, x1], i) => CELLS.push([`fx_cup${i}`, 'animated_props_neon_eq', x0, 1135, x1, 1365, K_FX, {}]));
 // ---- a kei truck for the street (faces left in the sheet)
 CELLS.push(['car_kei', 'props_ysort_12', 70, 95, 580, 450, K_CAR, { flip: 1 }]);
+// ---- asset pack v5: three more 4 x 4 walk sheets (rows: down, up, left, right), 2048 px square
+for (const [pre, sheet, XS, YS] of [
+  ['mn', 'npc_mina_walk_4x4', [[140, 380], [615, 845], [1090, 1320], [1560, 1790]], [[35, 470], [520, 950], [1005, 1430], [1490, 1915]]],
+  ['yk', 'npc_yukata_ojisan_walk_4x4', [[160, 400], [620, 865], [1080, 1320], [1540, 1780]], [[50, 455], [530, 935], [1010, 1410], [1490, 1895]]],
+  ['pp', 'npc_pompadour_walk_4x4', [[160, 390], [625, 845], [1085, 1315], [1545, 1775]], [[50, 455], [525, 935], [1010, 1410], [1490, 1895]]],
+]) ['d', 'u', 'l', 'r'].forEach((dir, r) => XS.forEach(([x0, x1], c) => CELLS.push([`${pre}_${dir}${c}`, sheet, x0, YS[r][0], x1, YS[r][1], 0.1226, { ax: (x0 + x1) / 2, D: 2048 / 1932 }])));
+CELLS.push(
+  // petting without a cat of its own (two frames: the hand strokes)
+  ['hp_pet0', 'hero_pet_cat_2frames', 300, 330, 930, 1200, 0.049, { ax: 470 }],
+  ['hp_pet1', 'hero_pet_cat_2frames', 1520, 330, 2120, 1200, 0.049, { ax: 1690 }],
+  // the rooftop's tuxedo cat: sitting, and eyes shut while being petted
+  ['ck_sit', 'cat_pet_reaction_2frames', 375, 410, 1040, 1160, 0.036, { ax: 640 }],
+  ['ck_pet', 'cat_pet_reaction_2frames', 1575, 410, 2240, 1160, 0.036, { ax: 1840 }],
+  ['hp_towel', 'hero_poses_extra_8', 1460, 105, 1710, 685, K_CHAR, { ax: 1585 }],
+  ['hp_claw', 'hero_poses_extra_8', 1925, 110, 2212, 690, K_CHAR, { ax: 2060 }],
+  ['hp_basin', 'hero_poses_extra_8', 235, 785, 510, 1370, K_CHAR, { ax: 370 }],
+  ['hp_yawn', 'hero_poses_extra_8', 835, 790, 1110, 1375, K_CHAR, { ax: 990 }],
+  ['hp_radio', 'hero_poses_extra_8', 1385, 790, 1770, 1375, K_CHAR, { ax: 1600 }],
+  ['hp_run', 'hero_poses_extra_8', 2015, 790, 2420, 1380, K_CHAR, { ax: 2170 }],
+);
+// ---- v5 loops: swaying ramen lanterns, park fountain
+[[735, 860], [1050, 1190], [1370, 1510], [1715, 1850]].forEach(([x0, x1], i) => CELLS.push([`fx_lan${i}`, 'animated_props_4x6', x0, 510, x1, 715, 0.17, { shadow: false }]));
+[[670, 925], [995, 1250], [1320, 1578], [1648, 1905]].forEach(([x0, x1], i) => CELLS.push([`fx_fount${i}`, 'animated_props_4x6', x0, 1180, x1, 1375, 0.12, { shadow: false, tol: 12 }]));
 
 // the neon window frame, at one art pixel per virtual pixel (used as a CSS border-image)
 CELLS.push(['ui_neon', 'ui_frames_items_16', 82, 104, 1250, 515, 1 / 7.05, { frame: 1, shadow: false }]);
