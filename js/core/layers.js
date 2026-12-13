@@ -15,6 +15,31 @@ function buildForeground(m, atlasImg) {
     const pc = { img: atlasImg, sx, sy, w, h, vx, vy, base, x: vx / Zm, y: vy / Zm, ww: w / Zm, wh: h / Zm };
     if (car) m.carPiece = pc; else m.fgPieces.push(pc);
   }
+  buildObjectFg(m);
+}
+
+/**
+ * Foreground of the furniture written as objects (m.objFg, see compileObjects):
+ * the part of the picture above an object's foot, cut straight out of the
+ * pixel map and redrawn over anyone standing behind it.
+ */
+function buildObjectFg(m) {
+  if (!m.objFg || !m.objFg.length) return;
+  const Zm = m.vimg.width / m.w;
+  const boxes = m.objFg.map((f) => {
+    const x0 = Math.max(0, Math.floor(f.r.x * Zm)), y0 = Math.max(0, Math.floor(f.r.y * Zm));
+    const x1 = Math.min(m.vimg.width, Math.ceil((f.r.x + f.r.w) * Zm)), y1 = Math.min(m.vimg.height, Math.ceil((f.r.y + f.r.h) * Zm));
+    return { f, x0, y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  });
+  // one strip atlas, so the daytime grading (sky.js ensureDay) treats it like the others
+  const W = boxes.reduce((s, b) => s + b.w + 1, 0), H = Math.max(...boxes.map((b) => b.h));
+  const atlas = mk(W, H), g = atlas.getContext('2d');
+  let ax = 0;
+  for (const b of boxes) {
+    g.drawImage(m.vimg, b.x0, b.y0, b.w, b.h, ax, 0, b.w, b.h);
+    m.fgPieces.push({ img: atlas, sx: ax, sy: 0, w: b.w, h: b.h, vx: b.x0, vy: b.y0, base: b.f.base, obj: b.f.obj, x: b.x0 / Zm, y: b.y0 / Zm, ww: b.w / Zm, wh: b.h / Zm });
+    ax += b.w + 1;
+  }
 }
 
 /** Moving-car sprites: the parked car of the town picture, recoloured. */

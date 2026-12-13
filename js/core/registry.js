@@ -103,11 +103,19 @@ const Content = {
       if (m.rows) m.rows = m.rows.map((v) => v * S);
       for (const t of m.triggers) if (!t.spawn) { t.spawn = ENTRY; t.face = 1; }   // into a shop
       m.walk = m.walk.map((a) => (Array.isArray(a) ? R(a) : a));
+      compileObjects(m);
       m.interact = m.interact.map((o) => ({ ...o }));
       for (const it of m.interact) {
         it.hit = R(it.hit);
-        it.zone = R(it.zone);
-        it.spot = P(...it.spot);
+        // several places to use it from: [[x, y, face], ...]; the first is the default
+        if (it.spots) {
+          it.spots = it.spots.map(([x, y, face]) => ({ ...P(x, y), face: face ?? it.face }));
+          it.zones = it.spots.map((sp, i) => (it.zones && it.zones[i] ? R(it.zones[i]) : spotZone(m, sp)));
+          it.spot = it.spots[0]; it.zone = it.zones[0]; it.face = it.spots[0].face;
+        } else {
+          it.zone = R(it.zone);
+          it.spot = P(...it.spot);
+        }
         if (it.seat) it.seat = P(...it.seat);
       }
       for (const a of m.anims || []) { a.x *= S; a.y *= S; }
@@ -126,3 +134,56 @@ const Content = {
     }
   },
 };
+
+// ---------------------------------------------------------------- objects
+/**
+ * Furniture written object by object (js/content/maps/*.js `objs`), in display units:
+ *   { id, kind, art: [x0, y0, x1, y1]        the drawn extent (tap area by default)
+ *     foot: rect | [rect, ...]              what the feet bump into: the ground it stands on
+ *     fg: true | rect | [rect, ...]         drawn over anyone behind it (true = art above the foot)
+ *     base: y                               the sort line of the fg (default: the top of the foot)
+ *     act, icon, face, rec, ...             an interaction: the action id and its fields
+ *     hit, spots: [[x, y, face], ...]       tap area, the places to use it from
+ *     zones: [rect, ...]                    where the check button lights up (default: around each spot)
+ *     seat: [x, y], npc: true               a seat; people may use it too }
+ * They become ordinary blocks (tagged with .obj), interactables (.obj) and foreground
+ * pieces cut at run time (m.objFg), so maps can move to objects one piece at a time.
+ */
+function compileObjects(m) {
+  m.objs = (m.objs || []).map((o) => ({ ...o }));
+  m.objFg = [];
+  const rects = (v) => (!v ? [] : Array.isArray(v[0]) ? v : [v]);
+  for (const o of m.objs) {
+    if (!o.id) throw new Error(`${m.id}: an object without an id`);
+    const foot = rects(o.foot);
+    for (const f of foot) m.blocks.push({ ...R(f), obj: o.id });
+    const top = foot.length ? Math.min(...foot.map((f) => f[1])) : null;
+    // the part drawn over people stands on the foot's far edge: whoever's feet are
+    // north of it is behind the object, whoever is level with the foot or south of it is not
+    o.base = o.base ?? (top != null ? top : o.art && o.art[3]);
+    let fg = o.fg === true ? (o.art && top != null && o.art[1] < top ? [[o.art[0], o.art[1], o.art[2], top]] : []) : rects(o.fg);
+    for (const r of fg) m.objFg.push({ obj: o.id, r: R(r), base: Math.round(o.base * S) });
+    if (o.act) {
+      const { id, kind, art, foot: _f, fg: _g, base: _b, act, ...rest } = o;
+      m.interact.push({ ...rest, id: act, obj: id, hit: o.hit || art });
+    }
+  }
+}
+/** The check button's area around a place to stand: about a step either way. */
+function spotZone(m, sp) {
+  const hs = m.heroH / 52;
+  return { x: sp.x - 14 * hs, y: sp.y - 10 * hs, w: 28 * hs, h: 18 * hs };
+}
+/** Is (x, y) where the check button for `it` lights up? */
+function inZone(it, x, y) {
+  if (it.zones) return it.zones.some((z) => inRect(z, x, y));
+  return inRect(it.zone, x, y);
+}
+/** The place to use `it` from that is nearest to (x, y). */
+function nearestSpot(it, x, y) {
+  if (!it.spots) return it.spot;
+  let best = it.spots[0], bd = Infinity;
+  for (const s of it.spots) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } }
+  return best;
+}
+

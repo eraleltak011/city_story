@@ -15,12 +15,26 @@ const gamecenter = Content.map(interior({
   ambient: [128, 112, 170],
   walk: [[110, 560, 1548, 1820], [610, 1820, 1045, 1900]],
   blocks: [
-    [555, 540, 1100, 700], [490, 560, 540, 660], [1135, 560, 1185, 690], [925, 690, 975, 755],   // prize counter + stools
-    [1450, 540, 1548, 600], [120, 540, 220, 700],
-    [115, 745, 245, 1290], [115, 1290, 215, 1810],                                              // claw machines, ticket + gacha
-    [400, 800, 770, 1215], [885, 800, 1265, 1215], [400, 1310, 770, 1720], [885, 1310, 1265, 1720], // cabinet islands
-    [1330, 640, 1548, 1120], [1340, 1140, 1548, 1590], [1430, 1590, 1548, 1760],                // racing seats, cabinets, jukebox
+    [555, 540, 1110, 702],                                                                      // prize counter
+    [1447, 540, 1548, 600], [120, 540, 222, 745],                                               // jukebox, wall cabinet
+    [115, 745, 245, 1290], [115, 1290, 215, 1820],                                              // claw machines, ticket + gacha
+    [1343, 640, 1548, 1120], [1346, 1140, 1548, 1590], [1432, 1590, 1548, 1820],                // racing seats, cabinets, jukebox
   ].map(R),
+  // the four cabinet islands: back-to-back cabinets with a stool at each place, on a carpet you can walk on
+  objs: [
+    ...[['A', 462, 704, 800, 850, 1213], ['B', 956, 1187, 800, 850, 1213], ['C', 451, 687, 1307, 1350, 1723], ['D', 952, 1189, 1307, 1350, 1723]]
+      .map(([k, x0, x1, top, foot, bottom]) => ({
+        id: `cab${k}`, kind: 'cabinets', art: [x0, top, x1, bottom], foot: [x0, foot, x1, bottom], fg: true,
+        act: 'arcadeGame', icon: '♪', rec: 'rec_game', hit: [x0 - 50, top, x1 + 50, bottom],
+        // stand between two stools, facing the screens
+        spots: (k < 'C' ? [1037, 1139] : [1545, 1647]).flatMap((y) => [[x0 - 30, y, 3], [x1 + 30, y, 2]]),
+      })),
+    ...[['A', 427, 741, [[928, 993], [1025, 1089], [1127, 1197]]], ['B', 921, 1236, [[928, 993], [1025, 1089], [1127, 1197]]],
+      ['C', 430, 745, [[1429, 1494], [1529, 1594], [1630, 1694]]], ['D', 924, 1239, [[1429, 1494], [1529, 1594], [1630, 1694]]]]
+      .flatMap(([k, l, r, rows]) => rows.flatMap(([t, b], i) => [stool(`stool${k}${i}l`, l, t, b), stool(`stool${k}${i}r`, r, t, b)])),
+    // the prize counter's stools
+    stool('stoolP1', 512, 580, 662, 50), stool('stoolP2', 1160, 616, 697, 58), stool('stoolP3', 950, 674, 757, 54),
+  ],
   lights: [
     ...[370, 730, 925, 1285].map((x) => L({ x, y: 185, r: 230, c: '#ffcf80', i: 0.7, g: 0.6, gr: 0.3 })),
     L({ x: 738, y: 233, r: 160, c: '#ff4fd8', t: 'neon', i: 0.8, g: 1.0, gr: 0.5 }),
@@ -39,8 +53,6 @@ const gamecenter = Content.map(interior({
     L({ x: 830, y: 2000, r: 200, c: '#ffcf80', i: 0.4 }),
   ],
   interact: [
-    { id: 'arcadeGame', icon: '♪', hit: [400, 800, 770, 1215], zone: [775, 880, 880, 1150], spot: [828, 1010], face: 2, rec: 'rec_game' },
-    { id: 'arcadeGame', icon: '♪', hit: [885, 1310, 1265, 1720], zone: [775, 1380, 880, 1660], spot: [828, 1520], face: 3, rec: 'rec_game' },
     { id: 'claw', icon: '!', hit: [115, 745, 245, 1290], zone: [245, 860, 340, 1200], spot: [292, 1020], face: 2 },
     { id: 'gacha', icon: '!', hit: [280, 410, 380, 550], zone: [270, 560, 385, 625], spot: [330, 598], face: 1 },
     { id: 'exchange', icon: '!', hit: [400, 395, 535, 550], zone: [395, 560, 485, 625], spot: [440, 600], face: 1 },

@@ -15,16 +15,22 @@ const cafe = Content.map(interior({
   walk: [[110, 620, 1548, 1712]],
   blocks: [
     ...FACADE,
-    [112, 600, 225, 680],                                        // speakers
-    [365, 600, 1272, 858],                                       // bar counter + stools
+    [112, 600, 350, 680],                                        // speakers (and the gap behind the shelf)
+    [440, 600, 1200, 803], [365, 600, 440, 770], [1200, 600, 1272, 756],   // bar counter and the floor behind its end stools
     [1278, 600, 1540, 722],                                      // piano
     [110, 675, 350, 985], [358, 870, 476, 985],                  // record shelf / crate
     [118, 990, 478, 1712],                                       // sofa booths
-    [1280, 880, 1548, 975],                                      // plants
+    [1280, 722, 1548, 975],                                      // plants (and the floor hidden behind them)
     [1210, 960, 1548, 1135], [1035, 1120, 1362, 1260], [1035, 1360, 1362, 1640], // table sets (gap between the right two)
     [1422, 1230, 1548, 1300], [1440, 1400, 1548, 1475],          // menu board / phone
     [1330, 1640, 1410, 1712], [1430, 1600, 1525, 1712],          // plants
   ].map(R),
+  // the bar stools stand against the counter: you can step up to the bar between two of them
+  objs: [
+    ...[474, 608, 748, 890, 1031, 1165].map((x, i) => ({ ...stool(`barStool${i}`, x, 716, 830, 60), foot: [x - 25, 803, x + 25, 830] })),
+    { ...stool('barStoolL', 399, 662, 792, 60), foot: [372, 770, 426, 792] },
+    { ...stool('barStoolR', 1235, 646, 778, 60), foot: [1208, 756, 1262, 778] },
+  ],
   lights: [
     ...[500, 720, 935, 1150].map((x) => L({ x, y: 380, r: 260, c: '#ffc070', i: 0.85, g: 0.6, gr: 0.3 })),
     L({ x: 830, y: 330, r: 320, c: '#ffb860', i: 0.5 }),
@@ -42,7 +48,8 @@ const cafe = Content.map(interior({
     L({ x: 270, y: 850, r: 90, c: '#ff60c0', t: 'bass', i: 0.2, g: 0.25, gr: 0.5 }),
   ],
   interact: [
-    { id: 'master', icon: '!', hit: [445, 555, 1190, 790], zone: [560, 858, 1100, 940], spot: [800, 900], face: 1 },
+    // the master: from the middle of the room, or leaning on the bar between two stools
+    { id: 'master', icon: '!', hit: [445, 555, 1190, 790], spots: [[800, 900, 1], [678, 822, 1], [819, 822, 1], [960, 822, 1]], zones: [[560, 858, 1100, 940]], face: 1 },
     { id: 'cafeTT', icon: '♪', hit: [112, 815, 350, 985], zone: [478, 862, 575, 990], spot: [528, 930], face: 2 },
     { id: 'piano', icon: '♪', hit: [1278, 440, 1540, 720], zone: [1150, 860, 1280, 958], spot: [1228, 905], face: 1 },
     { id: 'phone', icon: '♪', hit: [1440, 1340, 1548, 1475], zone: [1365, 1380, 1440, 1480], spot: [1402, 1432], face: 3 },

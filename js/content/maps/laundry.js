@@ -17,8 +17,14 @@ const laundry = Content.map(interior({
     [470, 520, 635, 690], [640, 400, 830, 690], [845, 430, 950, 690], [960, 340, 1160, 700],  // bins, manga, changer, vending
     [585, 790, 725, 1370],                                          // bench
     [930, 925, 1150, 1320],                                         // folding table
-    [960, 850, 1105, 935], [1200, 870, 1300, 1080], [285, 1210, 425, 1425], [980, 1230, 1140, 1415],  // carts
+    [960, 850, 1105, 935],                                          // the basket on the table
   ].map(R),
+  // laundry carts on wheels: only the wheels stop you, the basket hides whoever walks behind it
+  objs: [
+    tall('cartL', 'cart', [285, 1210, 425, 1425], 1370),
+    tall('cartT', 'cart', [980, 1230, 1140, 1418], 1320),        // parked under the table: no gap between them
+    tall('cartR', 'cart', [1200, 870, 1300, 1080], 1030),
+  ],
   lights: [
     L({ x: 535, y: 180, r: 520, c: '#e0f0ff', i: 0.55, g: 0.8, gr: 0.3 }),
     L({ x: 1125, y: 180, r: 520, c: '#e0f0ff', i: 0.55, g: 0.8, gr: 0.3 }),

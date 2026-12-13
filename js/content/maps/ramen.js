@@ -17,12 +17,16 @@ const ramenShop = Content.map(interior({
   ambient: [150, 122, 100],
   walk: [[800, 830, 1150, 1572], [1150, 900, 1515, 1572], [140, 1440, 800, 1572]],
   blocks: [
-    [835, 830, 935, 1395],                                          // the four stools along the counter
-    [195, 1340, 290, 1495], [385, 1340, 480, 1495], [575, 1340, 670, 1495],
     [140, 1130, 800, 1445], [635, 640, 800, 1290],                  // L-shaped counter
     [1155, 935, 1520, 1235], [1155, 1295, 1520, 1590],              // tables with their stools
-    [1275, 690, 1515, 900],                                         // beer crates
+    [1275, 690, 1515, 935],                                         // beer crates (down to the table: no crack)
   ].map(R),
+  // the stools: only their feet stop you; stand right behind one and you are sitting at the counter
+  objs: [
+    // along the counter's long side the stools stand right against it: no way behind them
+    ...[[837, 987], [966, 1116], [1095, 1245], [1238, 1389]].map(([t, b], i) => ({ ...stool(`stoolCol${i}`, 887, t, b, 94), foot: [800, b - 18, 915, b] })),
+    ...[242, 432, 622].map((x, i) => stool(`stoolBar${i}`, x, 1339, 1496, 96)),
+  ],
   lights: [
     L({ x: 655, y: 545, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.35 }),
     L({ x: 405, y: 785, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.35 }),
@@ -33,7 +37,8 @@ const ramenShop = Content.map(interior({
     L({ x: 830, y: 1830, r: 220, c: '#ffcf80', i: 0.55 }),
   ],
   interact: [
-    { id: 'ramenEat', icon: '!', hit: [140, 1130, 800, 1445], zone: [300, 1495, 560, 1572], spot: [432, 1532], face: 1, rec: 'rec_ramen' },
+    // a seat at the counter: right behind any of the three stools
+    { id: 'ramenEat', icon: '!', hit: [140, 1130, 800, 1445], spots: [[432, 1465, 1], [242, 1465, 1], [622, 1465, 1]], face: 1, rec: 'rec_ramen' },
     { id: 'ramenTv', icon: '!', hit: [1290, 215, 1515, 425], zone: [1150, 900, 1275, 965], spot: [1212, 922], face: 1 },
     { id: 'ramenRadio', icon: '♪', hit: [810, 590, 935, 680], zone: [935, 830, 1060, 930], spot: [995, 880], face: 1 },
     { id: 'ramenTable', icon: '!', hit: [1155, 935, 1520, 1590], zone: [1150, 1235, 1515, 1295], spot: [1330, 1265], face: 1 },
