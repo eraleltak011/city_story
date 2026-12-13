@@ -654,9 +654,24 @@ const ACTIONS = {
     await getRecord(it.rec);
   },
   // ---- bayside
-  async laundry() {
-    const c = await say(['COIN LAUNDRY 24h。乾燥機がごうんごうんと回っている。'], ['ちょっと休んでいく', 'やめる']);
-    if (c === 0) await say(['丸い窓の中で、誰かのタオルがぐるぐる回る。', '[sleepy]ふあ……見てると、眠くなってくる。']);
+  async laundry() { await enterShop('laundry', ['COIN LAUNDRY 24h。白い蛍光灯の下で、乾燥機がごうんごうんと回っている。']); },
+  // ---- coin laundry
+  async washer() {
+    await say(['ドラム式の洗濯機。丸い窓の中で、誰かのタオルがぐるぐる回る。']);
+    await withPose({ spr: 'hp_yawn' }, () => say(['[sleepy]ふあ……見てると、眠くなってくる。']));
+  },
+  async dryer2() {
+    await say(['乾燥機の表示は「残り 8分」。', 'あたたかい風と、柔軟剤のあまい匂い。']);
+  },
+  async lbench(it) {
+    const c = await say(['木の長いす。乾燥が終わるのを待つ人の特等席。'], ['すわって待つ', 'やめる']);
+    if (c === 0) { it.view = false; enterChill(it); }
+  },
+  async manga() {
+    await say(['ボロボロの漫画の棚。', '『夜明けのドライバー』の 7巻だけがない。……いちばんいいところなのに。']);
+  },
+  async corkboard() {
+    await say(['コルクボードの貼り紙。', '「迷い猫さがしています ― 黒白・赤い首輪」「CITY FM 公開録音のお知らせ」「洗濯物の取り忘れにご注意ください」', '（黒白で、赤い首輪……？ どこかで見たような）']);
   },
   async video() {
     await say(['VIDEO RENTAL。「新作 1泊2日」の札。', '棚には、海とネオンのパッケージばかり。「サマー・ナイト・クルーズ」「湾岸ランナー」……', '（ビデオデッキ、うちにあったっけ）']);
@@ -668,7 +683,11 @@ const ACTIONS = {
   async kioskBay() {
     if (hasItem('radio')) { await say(['角のたばこ屋さん。おばあさんが、ラジオに合わせて小さく歌っている。']); return; }
     const c = await say(['角のたばこ屋さん。窓口に、小さなポケットラジオが並んでいる。', '「CITY FM、よく入るよ。ひとついかが？」'], ['買う', 'やめておく'], 'たばこ屋さん');
-    if (c === 0) { audio.gakon(); await getItem('radio'); }
+    if (c === 0) {
+      audio.gakon();
+      await getItem('radio');
+      await withPose({ spr: 'hp_radio' }, () => say(['耳に当ててみると……ザザッ……「こちら CITY FM 80.5」', '[happy]ほんとだ、よく入る！']));
+    }
   },
   // ---- harbor lights (east)
   async sentoClosed() {
@@ -678,8 +697,22 @@ const ACTIONS = {
     audio.drumFill();
     await say(['JAZZ LIVE HOUSE。地下へ下りる階段から、ウッドベースの音がもれてくる。', hasItem('ticket') ? 'もらったチケットは「湾岸ホール」のだった。……ここじゃないみたい。' : '「本日のセッション ― ミッドナイト・トリオ」']);
   },
-  async ramen(it) {
-    const c = await say([bySky('赤ちょうちんのラーメン屋。雨の中、湯気がもくもく上がっている。', '赤ちょうちんのラーメン屋。しょうゆの香りが夜風にのってくる。', 'ラーメン屋。昼の部は、仕込みの合間にやっているらしい。')], ['ラーメンを食べる', 'やめる']);
+  async ramen() {
+    await enterShop('ramen', [bySky('赤ちょうちんのラーメン屋。雨の中、湯気がもくもく上がっている。', '赤ちょうちんのラーメン屋。しょうゆの香りが夜風にのってくる。', 'ラーメン屋。昼の部は、仕込みの合間にやっているらしい。')]);
+  },
+  // ---- ramen shop
+  async ramenTv() {
+    await say(['棚の上のブラウン管テレビ。深夜の天気予報が、音を消したまま流れている。', bySky('「明日も 雨 ― 降水確率 80%」', '「明日は 晴れ ― 夜は星がよく見えるでしょう」', '「午後から くもり」')]);
+  },
+  async ramenRadio() {
+    audio.click();
+    await withPose({ spr: 'hp_radio' }, () => say(['カウンターの古いラジオ。耳を近づけると、小さく CITY FM が流れていた。', '[happy]……大将も、聴いてるんだ。']));
+  },
+  async ramenTable() {
+    await say(['テーブル席。しょうゆさしと、割りばしと、つまようじ。', '壁の時計の針が、カチ、カチ、と進む音がする。']);
+  },
+  async ramenEat(it) {
+    const c = await say(['カウンター席。目の前で、大将が麺の湯を切っている。'], ['ラーメンを注文する', 'やめる']);
     if (c !== 0) return;
     audio.select();
     await withPose({ spr: 'hp_ramen' }, async () => {
@@ -728,8 +761,9 @@ const ACTIONS = {
     audio.click();
     const c = await say(['クレーンゲーム。アヒルのぬいぐるみが山になっている。'], ['やってみる', 'やめる']);
     if (c !== 0) return;
-    if (hasItem('duck')) { await say(['……アームがつるっとすべった。今日の運はもう使いきったみたい。']); return; }
-    await say(['ウィーン……ガシッ。……ぽろっ。', 'もう1回。……ぽろっ。', 'もう1回！ ……ガコン！']);
+    const pose = { spr: 'hp_claw', flip: true };   // the machine is on her left
+    if (hasItem('duck')) { await withPose(pose, () => say(['……アームがつるっとすべった。今日の運はもう使いきったみたい。'])); return; }
+    await withPose(pose, () => say(['ウィーン……ガシッ。……ぽろっ。', 'もう1回。……ぽろっ。', 'もう1回！ ……ガコン！']));
     await getItem('duck');
   },
   async exchange() {
@@ -758,7 +792,7 @@ const ACTIONS = {
     await wait(500);
     G.mode = 'play';
     G.bathed = true;
-    await say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']);
+    await withPose({ spr: 'hp_towel' }, () => say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']));
     await getRecord(it.rec);
   },
   async milk() {
@@ -1871,7 +1905,7 @@ function drawPost() {
   if (G.near && G.mode === 'play' && !G.near.npc) {
     const h = G.hero;
     const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm', 'roofDoor', 'roofGate'];
-    const PLACE = { gamecenter: 'bb_arcade', arcadeGame: 'bb_arcade', sento: 'bb_sento', bath: 'bb_sento', ramen: 'bb_ramen', ramenPrep: 'bb_ramen', roofStairs: 'bb_tower', tower: 'bb_tower' };
+    const PLACE = { gamecenter: 'bb_arcade', arcadeGame: 'bb_arcade', sento: 'bb_sento', bath: 'bb_sento', ramen: 'bb_ramen', ramenPrep: 'bb_ramen', ramenEat: 'bb_ramen', roofStairs: 'bb_tower', tower: 'bb_tower' };
     const bmp = PLACE[G.near.id] || (DOORS.includes(G.near.id) ? 'bb_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl');
     const bc = sprCanvas(bmp), bw = bc.width, bh = bc.height;
     const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;

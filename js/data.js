@@ -815,6 +815,83 @@ const rooftop = interior({
   start: P(612, 1860),
 });
 
+// ---------------------------------------------------------------- asset pack v5: ramen shop + coin laundry
+// Both pictures show the shop front at the bottom: the floor ends at the front wall (y 1572 / 1592),
+// and walking into the doorway from inside takes you back out to the street.
+const ramenShop = interior({
+  id: 'ramen',
+  title: '夜鳴きラーメン ― 深夜3時まで',
+  titleDay: 'ラーメン ― 昼の部',
+  src: 'assets/map_ramen.jpeg', img: 'assets/map_ramen_px.png', fgImg: 'assets/fg_ramen.png',
+  bg: '#0d0b10',
+  ambient: [150, 122, 100],
+  walk: [[800, 830, 1150, 1572], [1150, 900, 1515, 1572], [140, 1440, 800, 1572]],
+  blocks: [
+    [835, 830, 935, 1395],                                          // the four stools along the counter
+    [195, 1340, 290, 1495], [385, 1340, 480, 1495], [575, 1340, 670, 1495],
+    [140, 1130, 800, 1445], [635, 640, 800, 1290],                  // L-shaped counter
+    [1155, 935, 1520, 1235], [1155, 1295, 1520, 1590],              // tables with their stools
+    [1275, 690, 1515, 900],                                         // beer crates
+  ].map(R),
+  lights: [
+    L({ x: 655, y: 545, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.35 }),
+    L({ x: 405, y: 785, r: 230, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.35 }),
+    L({ x: 1320, y: 640, r: 240, c: '#ffcf80', i: 0.8, g: 0.6, gr: 0.35 }),
+    L({ x: 1405, y: 320, r: 160, c: '#a0c8ff', t: 'flicker', i: 0.5, g: 0.5, gr: 0.5 }),
+    L({ x: 240, y: 700, r: 160, c: '#ff9040', i: 0.5, g: 0.4, gr: 0.5 }),
+    ...[255, 517, 1140, 1405].map((x) => L({ x, y: 1760, r: 170, c: '#ff5a30', t: 'twinkle', i: 0.8, g: 1.0, gr: 0.4 })),
+    L({ x: 830, y: 1830, r: 220, c: '#ffcf80', i: 0.55 }),
+  ],
+  interact: [
+    { id: 'ramenEat', icon: '!', hit: [140, 1130, 800, 1445], zone: [300, 1495, 560, 1572], spot: [432, 1532], face: 1, rec: 'rec_ramen' },
+    { id: 'ramenTv', icon: '!', hit: [1290, 215, 1515, 425], zone: [1150, 900, 1275, 965], spot: [1212, 930], face: 1 },
+    { id: 'ramenRadio', icon: '♪', hit: [810, 590, 935, 680], zone: [935, 830, 1060, 930], spot: [995, 880], face: 1 },
+    { id: 'ramenTable', icon: '!', hit: [1155, 935, 1520, 1590], zone: [1150, 1235, 1515, 1295], spot: [1330, 1265], face: 1 },
+    { id: 'exit', icon: '!', hit: [640, 1600, 1020, 2050], zone: [700, 1500, 960, 1556], spot: [830, 1540], face: 0 },
+  ],
+  triggers: [{ rect: R([740, 1558, 920, 1572]), to: 'east', spawn: P(1925, 1000), face: 0 }],
+  noteSpots: [P(905, 640), P(255, 1640), P(1405, 1640)],
+  start: P(830, 1512),
+});
+
+const laundry = interior({
+  id: 'laundry',
+  title: 'COIN LAUNDRY ― 24h',
+  src: 'assets/map_laundry.jpeg', img: 'assets/map_laundry_px.png', fgImg: 'assets/fg_laundry.png',
+  bg: '#0c1016',
+  ambient: [172, 182, 200],
+  walk: [[380, 670, 1300, 1592]],
+  blocks: [
+    [110, 380, 385, 1592], [385, 690, 450, 960],                    // left washers and the open door
+    [1290, 590, 1550, 1592], [1205, 690, 1300, 820], [1265, 1270, 1300, 1400],
+    [470, 520, 635, 690], [640, 400, 830, 690], [845, 430, 950, 690], [960, 340, 1160, 700],  // bins, manga, changer, vending
+    [585, 790, 725, 1370],                                          // bench
+    [930, 925, 1150, 1320],                                         // folding table
+    [960, 850, 1105, 935], [1200, 870, 1300, 1080], [285, 1210, 425, 1425], [980, 1230, 1140, 1415],  // carts
+  ].map(R),
+  lights: [
+    L({ x: 535, y: 180, r: 520, c: '#e0f0ff', i: 0.55, g: 0.8, gr: 0.3 }),
+    L({ x: 1125, y: 180, r: 520, c: '#e0f0ff', i: 0.55, g: 0.8, gr: 0.3 }),
+    L({ x: 1060, y: 520, r: 200, c: '#d8f0ff', i: 0.6, g: 0.5, gr: 0.5 }),
+    L({ x: 1245, y: 460, r: 120, c: '#a0d0ff', i: 0.45, g: 0.4, gr: 0.5 }),
+    L({ x: 1185, y: 1750, r: 110, c: '#60ff90', i: 0.5, g: 0.5, gr: 0.5 }),
+    L({ x: 830, y: 1800, r: 280, c: '#d0e8ff', i: 0.45 }),
+  ],
+  interact: [
+    { id: 'washer', icon: '!', hit: [110, 700, 450, 1000], zone: [450, 830, 570, 1010], spot: [505, 925], face: 2 },
+    { id: 'dryer2', icon: '!', hit: [1290, 1000, 1550, 1590], zone: [1170, 1100, 1265, 1260], spot: [1225, 1180], face: 3 },
+    { id: 'lbench', icon: '♪', hit: [585, 790, 725, 1370], zone: [725, 950, 820, 1150], spot: [770, 1050], face: 2, seat: [655, 1040] },
+    { id: 'manga', icon: '!', hit: [640, 400, 830, 690], zone: [640, 690, 835, 765], spot: [735, 722], face: 1 },
+    { id: 'exchange', icon: '!', hit: [845, 430, 950, 690], zone: [840, 690, 955, 765], spot: [898, 722], face: 1 },
+    { id: 'vending', icon: '!', hit: [960, 340, 1160, 700], zone: [960, 700, 1160, 770], spot: [1060, 732], face: 1 },
+    { id: 'corkboard', icon: '!', hit: [430, 320, 620, 520], zone: [450, 690, 635, 765], spot: [545, 725], face: 1 },
+    { id: 'exit', icon: '!', hit: [545, 1600, 1115, 1900], zone: [700, 1500, 960, 1575], spot: [830, 1555], face: 0 },
+  ],
+  triggers: [{ rect: R([730, 1578, 930, 1592]), to: 'bay', spawn: P(1380, 872), face: 0 }],
+  noteSpots: [P(1060, 330), P(735, 380)],
+  start: P(830, 1530),
+});
+
 // ---------------------------------------------------------------- cast (js/cast.js)
 // Feet positions in display units. sky = when they are around:
 // r = rainy night, c = clear night, d = daytime (default: always).
@@ -830,27 +907,26 @@ town.npcs = [
 ];
 bay.npcs = [
   { id: 'biker', spr: 'tf_biker', x: 1165, y: 400, name: '革ジャンの人', sky: 'c' },
-  { id: 'mina', spr: 'tk_student', x: 1290, y: 882, name: 'ミナ', sky: 'cd' },
+  { id: 'mina', spr: 'mn_d0', walk: 'mn', x: 1000, y: 935, route: [[1000, 935], [1900, 935]], name: 'ミナ', sky: 'd' },
 ];
 east.npcs = [
-  { id: 'taisho', spr: 'tk_ramen', x: 2060, y: 1012, name: '大将' },
-  { id: 'bather', spr: 'tk_bather', x: 610, y: 1002, name: 'おじさん', sky: 'rc' },
+  { id: 'bather', spr: 'yk_d0', x: 610, y: 1002, name: 'おじさん', sky: 'rc' },
 ];
 arcade.npcs = [
   { id: 'clerk', spr: 'tk_clerk', x: 440, y: 1196, name: 'コンビニ店員' },
-  { id: 'mina', spr: 'tk_student', x: 1120, y: 1192, name: 'ミナ', sky: 'r' },
-  { id: 'bather', spr: 'tk_bather', x: 1620, y: 1205, name: 'おじさん', sky: 'd' },
+  { id: 'mina', spr: 'mn_d0', x: 1120, y: 1192, name: 'ミナ', sky: 'r' },
+  { id: 'bather', spr: 'yk_d0', walk: 'yk', x: 1620, y: 1215, route: [[1620, 1215], [2040, 1215]], name: 'おじさん', sky: 'd' },
 ];
 gamecenter.npcs = [
-  { id: 'yankee', spr: 'tk_yankee', x: 1300, y: 1235, name: 'リーゼントの人' },
+  { id: 'yankee', spr: 'pp_d0', walk: 'pp', x: 1300, y: 1240, route: [[1300, 1240], [1300, 1770], [830, 1770]], name: 'リーゼントの人' },
 ];
 sento.npcs = [
   { id: 'obaa', spr: 'tk_grandma', x: 800, y: 1760, clip: 1712, talkAt: [800, 1530, 0], name: 'おばあちゃん' },
-  { id: 'bather', spr: 'tk_bather', x: 1260, y: 1700, name: 'おじさん', sky: 'rc' },
+  { id: 'bather', spr: 'yk_d0', x: 1260, y: 1700, name: 'おじさん', sky: 'rc' },
 ];
 rooftop.npcs = [
   { id: 'radio', spr: 'tk_radio', x: 1330, y: 1082, name: '無線の人' },
-  { id: 'kuro', spr: 'cat_kuro', x: 610, y: 1292, name: 'クロ' },
+  { id: 'kuro', spr: 'ck_sit', petSpr: 'ck_pet', x: 610, y: 1292, name: 'クロ' },
 ];
 records.npcs = [
   { id: 'ken', spr: 'st_records', x: 1350, y: 960, name: 'ケン' },
@@ -874,7 +950,14 @@ studio.npcs = [
   { id: 'ad', spr: 'st_ad', x: 960, y: 1430, name: 'AD' },
 ];
 
-const ALL_MAPS = [town, bay, east, arcade, home, records, diner, cafe, studio, gamecenter, sento, rooftop];
+ramenShop.npcs = [
+  // behind the counter: only the part above the counter top is drawn
+  { id: 'taisho', spr: 'tk_ramen', x: 470, y: 1190, clip: 1150, talkAt: [530, 1532, 1], name: '大将' },
+];
+laundry.npcs = [
+  { id: 'mina', spr: 'mn_d0', x: 830, y: 1190, name: 'ミナ', sky: 'cd' },
+];
+const ALL_MAPS = [town, bay, east, arcade, home, records, diner, cafe, studio, gamecenter, sento, rooftop, ramenShop, laundry];
 for (const m of ALL_MAPS) {
   m.npcs = (m.npcs || []).map((n) => ({ ...n, x: n.x * S, y: n.y * S, wander: n.wander && n.wander.map((v) => v * S), clip: n.clip && n.clip * S, talkAt: n.talkAt && [n.talkAt[0] * S, n.talkAt[1] * S, n.talkAt[2]], route: n.route && n.route.map(([x, y]) => [x * S, y * S]) }));
   if (m.rows) m.rows = m.rows.map((v) => v * S);
@@ -1029,3 +1112,11 @@ cafe.anims = [
 ];
 
 for (const m of ALL_MAPS) for (const a of m.anims || []) { a.x *= S; a.y *= S; }
+// ---- asset pack v5 loops
+ramenShop.fg = [];
+laundry.fg = [];
+ramenShop.anims = [
+  { f: ['fx_steam0', 'fx_steam1', 'fx_steam2', 'fx_steam3'], x: 245 * S, y: 690 * S, fps: 3, a: 0.55 },
+  ...[255, 517, 1140, 1405].map((x, i) => ({ f: ['fx_lan0', 'fx_lan1', 'fx_lan0', 'fx_lan3', 'fx_lan2', 'fx_lan3'].map((_, k, a) => a[(k + i) % a.length]), x: x * S, y: 1835 * S, fps: 2.2, glow: true })),
+];
+bay.anims = [{ f: ['fx_fount0', 'fx_fount1', 'fx_fount2', 'fx_fount3'], x: 851 * S, y: 765 * S, fps: 5 }];

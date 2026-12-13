@@ -122,6 +122,9 @@ async function getRecord(id) {
 /** The next sleeve from the record shop bins that isn't in the collection yet. */
 const nextBinRecord = () => REC_ORDER.slice(0, 10).find((id) => !recs.has(id));
 
+/** Crouched, stroking: two frames from asset pack v5 (no cat drawn in them). */
+const PET = ['hp_pet0', 'hp_pet1'];
+
 /** Run an async conversation while the hero holds a pose. */
 async function withPose(pose, fn) {
   G.pose = pose;
@@ -258,7 +261,7 @@ function updateCast(dt) {
           n.face = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd';
         }
       }
-      n.spr = `kj_${n.face || 'd'}${n.moving ? Math.floor(G.t * 7) % 4 : 0}`;
+      n.spr = `${n.walk || 'kj'}_${n.face || 'd'}${n.moving ? Math.floor(G.t * 7) % 4 : 0}`;
       if (n.it) placeNpcIt(m, n, hs);
     }
     // the stray tabby strolls along the shop fronts and stops for you
@@ -337,6 +340,8 @@ function heroPose() {
 }
 function drawPose(p) {
   const h = G.hero;
+  // a stroking hand and the like: a pose can cycle through frames
+  if (p.frames) p.spr = p.frames[Math.floor(G.t * 2.4) % p.frames.length];
   const x = p.x ?? h.x, y = p.y ?? h.y;
   const fx = wsx(x), fy = wsy(y);
   pixelShadow(fx, fy, 12);
@@ -464,7 +469,7 @@ function updateBagBtn() {
 const NPC_TALK = {
   async mike(n) {
     const hs = G.map.hs;
-    const pose = { spr: 'hp_pet', x: n.cx - 19 * hs, y: n.cy + 1 * hs, npc: n };
+    const pose = { spr: 'hp_pet0', frames: PET, x: n.cx - 24 * hs, y: n.cy + 1 * hs, npc: n };
     await withPose(pose, async () => {
       await say([bySky('アパートの軒下で、ミケが雨宿りしている。', 'アパートの前で、ミケが毛づくろいしている。', '日なたで、ミケがのびをしている。'), '（しゃがんで、そっと手をのばす）']);
       await say(['にゃあ。'], null, 'ミケ');
@@ -479,7 +484,7 @@ const NPC_TALK = {
     const hs = G.map.hs;
     // the tabby turns to face the hero and gets a pat on the head
     n.dir = -1; n.moving = false;
-    const pose = { spr: 'hp_pet', x: n.cx - 29 * hs, y: n.cy + 1 * hs, npc: n };
+    const pose = { spr: 'hp_pet0', frames: PET, x: n.cx - 27 * hs, y: n.cy + 1 * hs, npc: n };
     await withPose(pose, async () => {
       await say(['茶トラのノラねこ。この通りのパトロール中らしい。', hasItem('treats') ? 'おやつの匂いに気づいて、すり寄ってきた！' : '……なでさせてくれた。ちょっとだけ。']);
     });
@@ -564,16 +569,16 @@ const NPC_TALK = {
     }
   },
   async mina(n) {
-    await withPose({ spr: 'hp_wave' }, () => say([bySky('「あ、こんばんは。……傘、忘れちゃって。雨宿り中」', '「こんばんは！ 洗濯物が乾くの待ってるの。宿題しながら」', '「こんにちは！ 放課後はだいたいこの辺にいるよ」')], null, n.name));
+    await withPose({ spr: 'hp_run' }, () => say([bySky('「あ、こんばんは。……傘、忘れちゃって。雨宿り中」', '「こんばんは！ 洗濯物が乾くの待ってるの。宿題しながら」', '「こんにちは！ 放課後はだいたいこの辺を歩いてるよ」')], null, n.name));
     await say(['「ゲームセンターのガチャ、カセットのキーホルダーが出るんだって。かわいいよね」'], null, n.name);
   },
   async taisho(n) {
     await say([bySky('「らっしゃい！ 雨の日のラーメンは格別だよ」', '「らっしゃい！ 今夜もスープの出来は上々だ」', '「昼は仕込みでね。夜にまたおいで」')], null, n.name);
     if (hasItem('ramen')) await say(['「どうだった、うちの一杯は。……また来なよ」'], null, n.name);
-    else await say(['「のれんの奥のカウンターで食べていきな。屋台のころからの味だ」'], null, n.name);
+    else await say(['「カウンターにすわんな。屋台のころからの味だ、すぐ作るよ」'], null, n.name);
   },
   async bather(n) {
-    await say([G.map.id === 'east' ? '「なんだ、今日は定休日かあ。……となり町の湯まで歩くか」' : '「ふう……湯上がりは、夜風が気持ちいいねえ」'], null, n.name);
+    await say([G.map.id === 'east' ? '「なんだ、今日は定休日かあ。……となり町の湯まで歩くか」' : G.map.id === 'arcade' ? '「昼風呂のあとの散歩が、いちばんのぜいたくでね」' : '「ふう……湯上がりは、夜風が気持ちいいねえ」'], null, n.name);
     if (G.map.id !== 'east') await say(['「お嬢ちゃん、上がったらコーヒー牛乳だよ。腰に手をあてて、ぐいっとね」'], null, n.name);
   },
   async yankee(n) {
@@ -592,7 +597,12 @@ const NPC_TALK = {
     if (c === 0) await say(['「奥の浴室だよ。富士山のペンキ絵、見ていきな」', '「上がったら、冷蔵庫のコーヒー牛乳。これがうちの名物さね」'], null, n.name);
     else if (c === 1) {
       if (hasItem('basin')) await say(['「それはもうあんたのだよ。大事にしな」'], null, n.name);
-      else { await say(['「ほれ、持っていき。古いのだけど、いい音がするよ」'], null, n.name); audio.click(); await getItem('basin'); }
+      else {
+        await say(['「ほれ、持っていき。古いのだけど、いい音がするよ」'], null, n.name);
+        audio.click();
+        await getItem('basin');
+        await withPose({ spr: 'hp_basin' }, () => say(['両手でかかえると、ふちがつるっと冷たい。……カコーン。']));
+      }
     } else if (c === 2) await say(['「この湯はね、あたしの若いころからここにあるんだ」', '「あのころは、銭湯帰りにラジオを聴きながら歩くのがはやっててね。CITY FMも、そのころからさ」'], null, n.name);
   },
   async radio(n) {
@@ -605,10 +615,12 @@ const NPC_TALK = {
   async kuro(n) {
     const hs = G.map.hs;
     n.flip = false;
-    const pose = { spr: 'hp_pet', x: n.cx - 22 * hs, y: n.cy + 1 * hs, npc: n };
+    const pose = { spr: 'hp_pet0', frames: PET, x: n.cx - 24 * hs, y: n.cy + 1 * hs, npc: n };
+    if (n.petSpr) n.spr = n.petSpr;   // eyes shut, tail up
     await withPose(pose, async () => {
-      await say(['屋上の主、黒ねこのクロ。ラジカセの横がお気に入りらしい。', hasItem('treats') ? 'おやつの匂いに、しっぽがぴんと立った！' : '……ごろごろ。のどを鳴らしている。']);
+      await say(['屋上の主、黒白ねこのクロ。赤い首輪の鈴が、ちりんと鳴った。', hasItem('treats') ? 'おやつの匂いに、しっぽがぴんと立った！' : '……ごろごろ。のどを鳴らしている。']);
     });
+    n.spr = 'ck_sit';
     n.emote = { s: 'em_heart', t: 0, life: 2.2 };
   },
 };
