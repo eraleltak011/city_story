@@ -65,6 +65,8 @@ Bus.on('tick', () => {
  * They move the clock forward to that time of day and set the weather.
  */
 async function setSky(mode) {
+  // a repaint already under way (the clock crossed into a new phase): switch right after it
+  for (let i = 0; i < 60 && G.skyBusy; i++) await wait(50);
   if (G.skyBusy || G.mode === 'transition') return;
   if (mode === 'day') { if (!Clock.daylight) Clock.advanceTo('noon'); Weather.set(Weather.now() === 'rain' ? 'clear' : null); }
   else {

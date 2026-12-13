@@ -42,7 +42,7 @@
           const m = MAPS[id];
           const went = await __dbg.goTo(id, m.start || m.triggers[0].spawn, 1);
           await settle();
-          ok(went && __G.map.id === id, `${sky}: enter ${id}`);
+          ok(went && __G.map.id === id, `${sky}: enter ${id}${went && __G.map.id === id ? '' : ` (went ${went}, on ${__G.map.id}, mode ${__G.mode}, skyBusy ${__G.skyBusy}, doorWait ${__G.doorWait})`}`);
           if (__G.map.id !== id) continue;
           ok(!collides(m, __G.hero.x, __G.hero.y), `${sky}: ${id} start spot is walkable`);
           // every interactable and every person answers, and the dialog closes again
