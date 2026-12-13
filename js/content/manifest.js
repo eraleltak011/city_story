@@ -10,6 +10,7 @@ const CONTENT_FILES = [
   'content/kit.js',
   // items and record sleeves
   'content/items.js',
+  'content/music/catalog.js',
   // maps: the four outdoor strips west to east, then home and the interiors
   'content/maps/town.js',
   'content/maps/bay.js',

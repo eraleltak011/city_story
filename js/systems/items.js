@@ -34,8 +34,6 @@ async function getRecord(id) {
   await say([`レコード「${RECORDS[id].name}」をコレクションに加えた！`, RECORDS[id].desc], null, '', { rec: id });
   return true;
 }
-/** The next sleeve from the record shop bins that isn't in the collection yet. */
-const nextBinRecord = () => REC_ORDER.slice(0, 10).find((id) => !recs.has(id));
 
 /** Crouched, stroking: two frames from asset pack v5 (no cat drawn in them). */
 const PET = ['hp_pet0', 'hp_pet1'];

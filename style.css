@@ -276,3 +276,52 @@ body.dbg #dbgPanel { display: block; }
 #timePanel .close { display: block; margin: 10px 0 0 auto; color: var(--cyan); }
 #title .saveinfo { position: absolute; left: 0; right: 0; bottom: 21%; text-align: center; font-size: 12px; color: var(--cyan); letter-spacing: .08em; }
 #title .newgame { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); font: inherit; font-size: 12px; color: #a99fd0; background: transparent; border: 1px solid #a99fd0; padding: 6px 14px; letter-spacing: .1em; }
+
+/* ---- record crate / shelf */
+#bag .info .shelfbtn { display: block; margin-top: 6px; font: inherit; font-size: 12px; color: #05040a; background: var(--cyan); border: 0; padding: 5px 10px; }
+#crate { position: absolute; inset: calc(8px + var(--sat)) 8px calc(8px + var(--sab)); z-index: 8; display: flex; flex-direction: column; gap: 6px;
+  max-width: 420px; margin: 0 auto; padding: 10px 12px; color: #fff; font-size: 13px;
+  background: linear-gradient(#1a1040f4, #0c0818f8); border: 2px solid var(--pink); box-shadow: 0 0 0 2px #05040a, 0 0 22px rgba(255,79,176,.35); }
+#crate[hidden] { display: none; }
+#crate header { display: flex; align-items: baseline; gap: 8px; }
+#crate .where { font-weight: normal; color: var(--pink); letter-spacing: .12em; text-shadow: 0 0 8px var(--pink); }
+#crate .yen { margin-left: auto; color: var(--yellow); }
+#crate .bins { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; flex: none; }
+#crate .bins::-webkit-scrollbar { display: none; }
+#crate .bins button { flex: none; font: inherit; font-size: 12px; color: #c8bff0; background: #241a4a; border: 0; padding: 6px 9px; min-height: 32px; white-space: nowrap; box-shadow: inset 0 -2px 0 #120a2a; }
+#crate .bins button.on { background: var(--yellow); color: #1a0a2a; }
+#crate .bins button.dim { opacity: .45; }
+#crate .stage { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 6px 0 14px; }
+#crate .stack { position: relative; width: min(46vw, 168px); aspect-ratio: 1; touch-action: pan-y; }
+#crate .stack canvas { position: absolute; image-rendering: pixelated; }
+#crate .sleeve { inset: 0; width: 100%; height: 100%; box-shadow: 0 6px 14px rgba(0,0,0,.55), 0 0 0 1px #05040a; }
+#crate .b1 { width: 92%; height: 92%; left: 12%; top: -5%; filter: brightness(.55); }
+#crate .b2 { width: 84%; height: 84%; left: 22%; top: -9%; filter: brightness(.35); }
+#crate .sleeve.in-r { animation: flipR .22s ease-out; }
+#crate .sleeve.in-l { animation: flipL .22s ease-out; }
+@keyframes flipR { from { transform: translateX(24%) rotate(4deg); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes flipL { from { transform: translateX(-24%) rotate(-4deg); opacity: .3; } to { transform: none; opacity: 1; } }
+#crate .tag { position: absolute; right: -6px; top: -6px; font-style: normal; font-size: 11px; padding: 2px 6px; background: var(--pink); color: #fff; display: none; }
+#crate .tag.on { display: block; }
+#crate .flip { font: inherit; font-size: 18px; width: 44px; height: 64px; color: var(--cyan); background: transparent; border: 0; }
+#crate .count { position: absolute; bottom: -4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #a99fd0; }
+#crate .meta { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#crate .title { margin: 0; font-size: 16px; font-weight: normal; color: var(--cyan); letter-spacing: .04em; }
+#crate .by { margin: 2px 0 4px; font-size: 11px; color: var(--yellow); }
+#crate .desc { margin: 0 0 6px; font-size: 12px; line-height: 1.55; color: #e8e0ff; }
+#crate .tracks { margin: 0; padding: 0 0 0 1.6em; font-size: 12px; }
+#crate .tracks li { display: flex; align-items: center; min-height: 30px; border-bottom: 1px dashed #3a2a6a; }
+#crate .tracks li span { flex: 1; }
+#crate .tracks li.now { color: var(--pink); }
+#crate .tracks li.locked { color: #6a5f9a; }
+#crate .tracks li button { font: inherit; width: 34px; height: 26px; color: #05040a; background: var(--cyan); border: 0; }
+#crate .acts { display: flex; gap: 6px; flex: none; }
+#crate .acts button { flex: 1; font: inherit; min-height: 40px; color: #fff; background: #241a4a; border: 0; box-shadow: inset 0 -3px 0 #120a2a; }
+#crate .acts button.buy { background: var(--pink); }
+#crate .acts button.buy.poor { background: #5a2a4a; color: #c8a0b8; }
+#crate .acts button.on { background: var(--yellow); color: #1a0a2a; }
+#crate .acts button.off { opacity: .5; }
+#crate .tapeline { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--yellow); flex: none; }
+#crate .tapeline:empty { display: none; }
+#crate .tapeline button { font: inherit; font-size: 12px; color: #05040a; background: var(--yellow); border: 0; padding: 5px 9px; }
+#crate .close { flex: none; font: inherit; height: 34px; color: var(--paper); background: #2a1c52; border: 0; box-shadow: inset 0 -3px 0 #120a2a, inset 0 0 0 1px #6a58b0; }

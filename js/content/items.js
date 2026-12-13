@@ -38,22 +38,4 @@ ITEM_ORDER.push('phones', 'keys', 'album', 'vinyl', 'walkman', 'ticket', 'photo'
 
 Object.assign(ITEM_ICON, { hotcake: 'it_hotcake', napolitan: 'it_napolitan', cornsoup: 'it_cornsoup', radio: 'it_radio', tote: 'it_tote', coin: 'it_coin', duck: 'it_duck', capsule: 'it_capsule', coffeemilk: 'it_coffeemilk', basin: 'it_basin', lockerkey: 'it_lockerkey', ramen: 'it_ramen', walkie: 'it_walkie', startape: 'it_startape', phones: 'it_phones', keys: 'it_keys', album: 'it_album', vinyl: 'it_vinyl', walkman: 'it_walkman', ticket: 'it_ticket', photo: 'it_photo', umbrella: 'it_umbrella', treats: 'it_treats', creamsoda: 'it_creamsoda', shake: 'it_shake', burger: 'it_burger', icedcoffee: 'it_icedcoffee', cassette: 'it_cassette', pass: 'it_pass', mic: 'it_mic' });
 
-// ---- record collection: sleeves picked up around town (separate tab of the bag)
-Object.assign(RECORDS, {
-  rec_sunset: { name: 'SUNSET DRIVE', desc: '夕焼けの海岸線。A面1曲目から、もう窓を開けたくなる。' },
-  rec_highway: { name: 'MIDNIGHT HIGHWAY', desc: '湾岸線のオレンジの街灯が、ジャケットいっぱいに流れていく。' },
-  rec_pool: { name: 'POOLSIDE', desc: 'プールサイドのデッキチェア。夏の終わりの音がする。' },
-  rec_tower2: { name: 'CITY LIGHTS', desc: '夜のタワーと高層ビル。ベースラインがやたらと太い。' },
-  rec_coast: { name: 'COASTLINE', desc: '白い灯台と、青すぎる空。帯に「ドライブのおともに」。' },
-  rec_tropical: { name: 'TROPICAL NIGHT', desc: 'ヤシの木のシルエット。B面はほとんどインスト。' },
-  rec_lady: { name: 'NEON LADY', desc: 'ネオン街に立つ女の人。歌声がガラスみたいに澄んでいる。' },
-  rec_rain: { name: 'RAINY CITY', desc: '雨ににじむ信号。今夜みたいな夜のための1枚。' },
-  rec_pier: { name: 'PIER 80', desc: '桟橋と、遠くのコンテナ船。サックスがずっと鳴っている。' },
-  rec_deck: { name: 'CASSETTE DECK', desc: 'ジャケットがそのままカセットデッキ。……レコードなのに。' },
-  rec_game: { name: 'HIGH SCORE NIGHTS', desc: 'ゲームセンターのハイスコア記念。ピコピコ音のシティポップ。' },
-  rec_sento: { name: 'YUKEMURI CITY', desc: '番台のおばあちゃんの、若い頃の愛聴盤らしい。' },
-  rec_tower: { name: 'ANTENNA LOVE', desc: 'CITY FMの屋上で見つけた、局の古いノベルティ盤。' },
-  rec_ramen: { name: 'MIDNIGHT NOODLE', desc: '大将いわく「うちの店のテーマ曲」。湯気の向こうのファンク。' },
-  rec_bay: { name: 'BAYSIDE PIER', desc: '双眼鏡でのぞいた、湾岸の夜景そのままのジャケット。' },
-});
-REC_ORDER.push(...Object.keys(RECORDS));
+// records: js/content/music/catalog.js

@@ -27,6 +27,16 @@ function selectBag(id) {
   audio.click();
   for (const b of BAG.grid.children) b.classList.toggle('sel', b.dataset.id === id);
   const d = BAG.tab === 'recs' ? RECORDS[id] : ITEMS[id];
+  if (BAG.tab === 'recs') {
+    BAG.info.textContent = bagHas(id) ? `${d.name} ／ ${ARTISTS[d.artist].name}（${d.year}・${genreName(d.genre)}）― ${d.desc}` : `？？？ ― ${genreName(d.genre)}。まだ出会っていない盤`;
+    if (bagHas(id)) {
+      const b = document.createElement('button');
+      b.className = 'shelfbtn'; b.textContent = '▶ 棚で聴く';
+      b.addEventListener('click', (e) => { e.stopPropagation(); toggleBag(false); Crate.shelf().then(() => {}); Crate.i = Math.max(0, Crate.list.indexOf(id)); Crate.paint(); });
+      BAG.info.appendChild(b);
+    }
+    return;
+  }
   BAG.info.textContent = bagHas(id) ? `${d.name} ― ${d.desc}` : '？？？ ― まだ見つけていない';
 }
 function paintBag() {
@@ -37,8 +47,8 @@ function paintBag() {
     const b = document.createElement('button');
     b.dataset.id = id;
     const c = mk(32, 32), g = c.getContext('2d');
-    const [sx, sy, w, h] = SPR_ATLAS[BAG.tab === 'recs' ? id : ITEM_ICON[id]];
-    g.drawImage(sprImg, sx, sy, w, h, 0, 0, 32, 32);
+    if (BAG.tab === 'recs') drawJacket(g, id, 0, 0, 32);
+    else { const [sx, sy, w, h] = SPR_ATLAS[ITEM_ICON[id]]; g.drawImage(sprImg, sx, sy, w, h, 0, 0, 32, 32); }
     if (!bagHas(id)) { g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2a1c52'; g.fillRect(0, 0, 32, 32); }
     b.appendChild(c);
     b.classList.toggle('have', bagHas(id));

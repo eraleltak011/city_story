@@ -14,6 +14,8 @@ const ITEM_ORDER = [];  // bag order
 const ITEM_ICON = {};   // item id -> sprite name
 const RECORDS = {};     // record sleeve id -> { name, desc }
 const REC_ORDER = [];
+const ARTISTS = {};     // artist id -> { name, kana, from, story }
+const LABELS = {};      // label id -> { name, city }
 const RESIDENTS = {};   // person id -> { name, age, job, ..., schedule }  (js/content/people/*.js)
 
 const Content = {
@@ -29,6 +31,22 @@ const Content = {
   actions(o) { Content.merge(ACTIONS, o, 'action'); },
   /** Conversations with people. */
   talk(o) { Content.merge(NPC_TALK, o, 'talk'); },
+  /** A musician (js/content/music/*.js). */
+  artist(a) { if (ARTISTS[a.id]) throw new Error(`artist "${a.id}" is defined twice`); ARTISTS[a.id] = a; return a; },
+  /** A record label. */
+  label(l) { if (LABELS[l.id]) throw new Error(`label "${l.id}" is defined twice`); LABELS[l.id] = l; return l; },
+  /**
+   * A record: { id, name (album title), artist, year, genre, label, desc,
+   *   tracks: [{ title, file? }], jacket: sprite id or { bg: [c1, c2], motif },
+   *   how: 'shop' | 'found' | 'gift', price?, shop?, arrives? (game day), story? }.
+   * Each track plays a song made from its genre and its title, or `file` (an audio URL) when given.
+   */
+  record(r) {
+    if (RECORDS[r.id]) throw new Error(`record "${r.id}" is defined twice`);
+    RECORDS[r.id] = r;
+    REC_ORDER.push(r.id);
+    return r;
+  },
   /** Someone who lives here: a profile and a weekly schedule (see js/systems/life.js). */
   resident(r) {
     if (RESIDENTS[r.id]) throw new Error(`resident "${r.id}" is defined twice`);

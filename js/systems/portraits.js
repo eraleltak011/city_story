@@ -21,9 +21,10 @@ function paintFace(cv, name, text, opts, mood) {
   g.imageSmoothingEnabled = false;
   g.clearRect(0, 0, 64, 64);
   const blit = (n) => { const [sx, sy, w, h] = SPR_ATLAS[n]; g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64); };
-  if (opts && (opts.item || opts.rec)) {
+  if (opts && opts.rec) { drawJacket(g, opts.rec, 0, 0, 64); return true; }
+  if (opts && opts.item) {
     g.fillStyle = '#f4ead8'; g.fillRect(0, 0, 64, 64);
-    const [sx, sy, w, h] = SPR_ATLAS[opts.rec || ITEM_ICON[opts.item]];
+    const [sx, sy, w, h] = SPR_ATLAS[ITEM_ICON[opts.item]];
     g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64);
     return true;
   }

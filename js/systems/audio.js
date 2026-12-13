@@ -79,9 +79,22 @@ class AudioEngine {
     this.onChange = null;
   }
 
-  get songCount() { return SONGS.length + (this.custom ? 1 : 0); }
-  titleOf(i) { return i < SONGS.length ? SONGS[i].title : (this.custom ? this.custom.title : ''); }
+  /**
+   * What the prev / next buttons step through: the radio's songs (plus your
+   * own file), or a queue — a record's tracks, your mixtape — set with setQueue.
+   */
+  get list() { return this.queue || SONGS; }
+  get songCount() { return this.list.length + (!this.queue && this.custom ? 1 : 0); }
+  titleOf(i) { const l = this.list; return i < l.length ? l[i].title : (this.custom ? this.custom.title : ''); }
   get title() { return this.titleOf(this.idx); }
+  /** The entry playing now ({ title, rec?, track? }), or null for your own file. */
+  get current() { return this.idx < this.list.length ? this.list[this.idx] : null; }
+  /** Play a list of songs (record tracks, a mixtape); null goes back to the radio. */
+  setQueue(list, i = 0, name = null) {
+    this.queue = list && list.length ? list : null;
+    this.queueName = this.queue ? name : null;
+    this.play(i);
+  }
 
   init() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -146,10 +159,6 @@ class AudioEngine {
     rs2.connect(lp2); lp2.connect(this.rumble); this.rumble.connect(this.master);
     rs2.start();
 
-    for (const s of SONGS) {
-      s.steps = s.prog.reduce((a, c) => a + c.l, 0);
-      s.mel = [this.melody(s, s.seed), this.melody(s, s.seed + 101)];
-    }
     this.timer = null;
   }
 
@@ -226,12 +235,16 @@ class AudioEngine {
     this.stop();
     this.idx = ((i % this.songCount) + this.songCount) % this.songCount;
     this.playing = true;
-    if (this.idx >= SONGS.length) {
-      this.mediaEl.currentTime = 0;
-      this.mediaEl.play().catch(() => {});
-      this.customSrc = this.mediaEl;
+    const s = this.current;
+    if (!s || s.file) {
+      // your own file, or a track that comes as a recording
+      const el = this.media();
+      if (s && el.dataset.src !== s.file) { el.src = s.file; el.dataset.src = s.file; }
+      el.currentTime = 0;
+      el.play().catch(() => { reportError && reportError(new Error(`cannot play ${s ? s.file : 'file'}`)); });
+      this.customSrc = el;
     } else {
-      const s = SONGS[this.idx];
+      this.prep(s);
       this.song = s;
       this.seqStep = 0;
       this.nextT = this.ctx.currentTime + 0.08;
@@ -254,15 +267,26 @@ class AudioEngine {
    * Your own audio file. It is streamed through one <audio> element (a long
    * DJ mix would take hundreds of MB decoded), and the previous file is let go.
    */
-  async loadFile(file) {
-    this.init();
+  media() {
     if (!this.mediaEl) {
       this.mediaEl = new Audio();
       this.mediaEl.loop = true;
       this.mediaEl.preload = 'auto';
       this.ctx.createMediaElementSource(this.mediaEl).connect(this.music);
     }
-    const el = this.mediaEl, url = URL.createObjectURL(file);
+    return this.mediaEl;
+  }
+  /** Ready a song for the sequencer (length, two melodies), once. */
+  prep(s) {
+    if (s.steps) return s;
+    s.steps = s.prog.reduce((a, c) => a + c.l, 0);
+    s.mel = [this.melody(s, s.seed), this.melody(s, s.seed + 101)];
+    return s;
+  }
+  async loadFile(file) {
+    this.init();
+    const el = this.media(), url = URL.createObjectURL(file);
+    delete el.dataset.src;
     this.stop();
     await new Promise((res, rej) => {
       const ok = () => { off(); res(); }, bad = () => { off(); rej(new Error('cannot play this file')); };
@@ -274,6 +298,7 @@ class AudioEngine {
     if (this.customUrl) URL.revokeObjectURL(this.customUrl);
     this.customUrl = url;
     this.custom = { title: file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 40) };
+    this.queue = null;
     this.play(SONGS.length);
   }
 
