@@ -10,13 +10,15 @@ Content.actions({
     G.mode = 'transition';
     $('#fade').classList.add('on');
     audio.duck(0.3, 0.8);
-    await wait(1600);
-    audio.duck(0.9, 1.2);
+    await wait(1200);
     $('#fade').classList.remove('on');
-    await wait(500);
     G.mode = 'play';
+    // Mr Hori is in the bath if his day has him at the sento now
+    const hori = (G.map.cast || []).some((n) => n.id === 'bather');
+    const st = await Scene.open('bath', { hori });
+    audio.duck(0.9, 1.2);
     Flags.markToday('bathed');
-    await withPose({ spr: 'hp_towel' }, () => say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']));
+    await withPose({ spr: 'hp_towel' }, () => say(st.warm >= 1 ? ['ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。'] : ['からすの行水。……でも、さっぱりした。']));
     await getRecord(it.rec);
   },
   async milk() {

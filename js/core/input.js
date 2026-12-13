@@ -216,6 +216,7 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('keyup', (e) => {
+  if (G.mode === 'overlay' && G.overlay && G.overlay.keyUp) G.overlay.keyUp(e.code);
   if (KEYMAP[e.code]) G.keys[KEYMAP[e.code]] = false;
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') G.keys.shift = false;
   if (OK_KEYS.includes(e.code)) actBtn.classList.remove('pressed');

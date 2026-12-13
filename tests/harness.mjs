@@ -9,7 +9,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 /** Engine files with no DOM work at load time, in index.html order. */
-export const PURE = ['js/core/util.js', 'js/core/registry.js', 'js/systems/clock.js', 'js/systems/save.js', 'js/systems/life.js', 'js/systems/items.js', 'js/systems/music.js', 'js/systems/story.js', 'js/systems/radio.js', 'js/sprite_atlas.js', 'js/fg_atlas.js', 'js/core/collision.js'];
+export const PURE = ['js/core/util.js', 'js/core/registry.js', 'js/systems/clock.js', 'js/systems/save.js', 'js/systems/life.js', 'js/systems/items.js', 'js/systems/music.js', 'js/systems/story.js', 'js/systems/radio.js', 'js/systems/arcade.js', 'js/systems/scenes.js', 'js/sprite_atlas.js', 'js/fg_atlas.js', 'js/core/collision.js'];
 
 /**
  * A fresh world. `extra` are more engine files to load (pure ones);

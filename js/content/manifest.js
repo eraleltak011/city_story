@@ -47,13 +47,17 @@ const CONTENT_FILES = [
   'content/people/residents.js',
   'content/radio/station.js',
   'content/stories/nami.js',
+  'content/games/arcade_games.js',
+  'content/scenes/views.js',
 ];
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */
+/** Bump with each release so phones that cached old scripts fetch the new ones (index.html uses the same tag). */
+const BUILD = '20261213';
 function loadContent(base) {
   const one = (src) => new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = `${base}js/${src}`;
+    s.src = `${base}js/${src}?v=${BUILD}`;
     s.async = false;   // download in parallel, run in list order
     s.onload = res;
     s.onerror = () => rej(new Error(`content file failed to load: ${src}`));
