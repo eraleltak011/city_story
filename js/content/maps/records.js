@@ -7,6 +7,8 @@
 const records = Content.map(interior({
   id: 'records',
   title: 'RECORDS ― 深夜3時まで営業',
+  hours: OPEN([['11:00', '27:00']], [3]),   // Wednesdays the owner goes fishing
+  closedText: () => ['シャッターに「本日定休日」の貼り紙。', Clock.dow === 3 ? '……店主さん、今日はどこにいるんだろう。' : 'まだ開店前みたい。'],
   titleDay: 'RECORDS ― OPEN',
   src: 'assets/map_records.jpeg', img: 'assets/map_records_px.png', fgImg: 'assets/fg_records.png',
   ambient: [150, 128, 150],
@@ -55,9 +57,7 @@ const records = Content.map(interior({
   noteSpots: [P(168, 1040), P(168, 1340), P(1398, 640)],
 }));
 records.npcs = [
-  { id: 'ken', spr: 'st_records', x: 1350, y: 960, name: 'ケン' },
   { id: 'baito', spr: 'st_clerk', x: 1330, y: 1450, name: 'バイトくん' },
-  { id: 'salaryman', spr: 'tf_walkman', x: 570, y: 1380, name: '会社員', sky: 'r' },
 ];
 // ---- shop interiors: things the hero can walk behind
 records.fg = [

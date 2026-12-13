@@ -107,6 +107,7 @@ function onTap(cx, cy) {
   if (G.mode === 'dialog') { Dlg.advance(false); return; }
   if (G.mode === 'chill') { exitChill(); return; }
   if (G.mode === 'bag') { toggleBag(false); return; }
+  if (G.mode === 'panel') { TimePanel.toggle(false); return; }
   if (G.mode !== 'play') return;
   const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
   const m = G.map;
@@ -185,6 +186,10 @@ addEventListener('keydown', (e) => {
     if (['Escape', 'KeyX', ...OK_KEYS].includes(c)) { toggleBag(false); e.preventDefault(); }
     return;
   }
+  if (G.mode === 'panel') {
+    if (['Escape', 'KeyX'].includes(c)) { TimePanel.toggle(false); e.preventDefault(); }
+    return;
+  }
   if (G.mode === 'dialog' && Dlg.shown) {
     if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
     if (c === 'ArrowDown' || c === 'KeyS') { Dlg.setSel(Dlg.sel + 1); audio.click(); e.preventDefault(); return; }
@@ -221,7 +226,7 @@ $('#hud .btns').addEventListener('click', (e) => {
   if (navigator.vibrate) navigator.vibrate(10);
   const a = b.dataset.a;
   if (a === 'load') { fileInput.click(); return; }
-  if (a === 'sky') { cycleSky(); return; }
+  if (a === 'sky') { TimePanel.toggle(); return; }
   if (a === 'bag') { toggleBag(); return; }
   if (a === 'help') {
     if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor

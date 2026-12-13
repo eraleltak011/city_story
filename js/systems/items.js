@@ -4,7 +4,7 @@
 // ================================================================ items
 const bag = new Set();
 const hasItem = (id) => bag.has(id);
-function saveBag() { try { localStorage.setItem('cityfm.items', JSON.stringify([...bag])); } catch (e) { /* private mode */ } }
+function saveBag() { Save.soon(); }
 /** Quietly add an item (no popup). */
 function giveItem(id) { if (bag.has(id)) return false; bag.add(id); saveBag(); updateBagBtn(); return true; }
 /** Item get: jump for joy, sparkle, then a dialog with the item icon as the portrait. */
@@ -19,17 +19,15 @@ async function getItem(id) {
   return true;
 }
 const recs = new Set();
-/** Read the bag and the record collection back from storage (called at boot, after the content loaded). */
-function restoreCollections() {
-  try { for (const id of JSON.parse(localStorage.getItem('cityfm.items') || '[]')) if (ITEMS[id]) bag.add(id); } catch (e) { /* private mode */ }
-  try { for (const id of JSON.parse(localStorage.getItem('cityfm.recs') || '[]')) if (RECORDS[id]) recs.add(id); } catch (e) { /* private mode */ }
-}
+// unknown ids (from an older or newer version) are dropped on load
+Save.part('items', { save: () => [...bag], load: (d) => { bag.clear(); for (const id of d || []) if (ITEMS[id]) bag.add(id); } });
+Save.part('recs', { save: () => [...recs], load: (d) => { recs.clear(); for (const id of d || []) if (RECORDS[id]) recs.add(id); } });
 const hasRec = (id) => recs.has(id);
 /** A new sleeve for the collection, shown like an item. */
 async function getRecord(id) {
   if (!id || recs.has(id)) return false;
   recs.add(id);
-  try { localStorage.setItem('cityfm.recs', JSON.stringify([...recs])); } catch (e) { /* private mode */ }
+  Save.soon();
   updateBagBtn();
   audio.arp([67, 71, 74, 79, 83], 0.08);
   sparkleBurst(G.hero.x, G.hero.y - 30 * G.map.hs);

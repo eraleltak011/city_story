@@ -7,6 +7,8 @@
 const cafe = Content.map(interior({
   id: 'cafe',
   title: 'CAFE ― 深夜2時まで営業',
+  hours: OPEN([['7:00', '26:00']]),
+  closedText: () => ['ドアに「CLOSED」の札。窓の中は真っ暗だ。'],
   titleDay: 'CAFE ― OPEN',
   src: 'assets/map_cafe.jpeg', img: 'assets/map_cafe_px.png', fgImg: 'assets/fg_cafe.png',
   ambient: [140, 116, 118],

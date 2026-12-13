@@ -17,18 +17,34 @@ Content.actions({
     await say(['レコードワゴン。', '「CITY POP」と書かれたジャケットがぎっしり詰まっている。']);
   },
   async bed() {
-    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', bySky('……でも今夜は、まだ眠れそうにない。', '……でも今夜は、まだ眠れそうにない。', '……昼寝には、ちょうどいい時間かも。')], ['少しだけ横になる', 'やめる']);
-    if (c === 0) {
-      G.mode = 'transition';
-      $('#fade').classList.add('on');
-      audio.duck(0.25, 0.8);
-      await wait(1400);
-      audio.duck(0.9, 1.2);
-      $('#fade').classList.remove('on');
-      await wait(500);
-      G.mode = 'play';
-      await say(bySky(['……雨の音で目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……しんとした静けさで目が覚めた。', '時計の針は、まだ深夜1時半。'], ['……少しうとうとしていたみたい。', '窓から、午後の光がさしこんでいる。']));
-    }
+    // sleeping moves the clock on: the town has moved on too when you wake
+    const night = !Clock.daylight;
+    const opts = [
+      { label: night ? '朝まで眠る' : '夜まで眠る', to: night ? hm('7:30') : hm('19:30') },
+      { label: '少しだけ横になる', add: 60 },
+      { label: 'やめる' },
+    ];
+    const c = await say(['ふかふかのベッド。枕元のランプがあたたかい。', `${Clock.dateLabel()}、${Clock.speakTime()}。`], opts.map((o) => o.label));
+    const o = opts[c];
+    if (!o || (!o.to && !o.add)) return;
+    G.mode = 'transition';
+    $('#fade').classList.add('on');
+    audio.duck(0.25, 0.8);
+    await wait(1400);
+    const day = Clock.day;
+    if (o.to != null) Clock.advanceToTime(o.to); else Clock.set(Clock.min + o.add);
+    Weather.set(null);              // the forecast takes over again
+    Bus.emit('sleep', { from: day, to: Clock.day });
+    await applyWorld({ instant: true, toast: false });
+    Save.write();
+    audio.duck(0.9, 1.2);
+    $('#fade').classList.remove('on');
+    await wait(500);
+    G.mode = 'play';
+    if (Clock.day !== day) Bus.emit('wake', Clock.day);
+    const wx = bySky('窓の外は、雨。', '窓の外は、よく晴れている。', '窓の外は、いい天気。', '窓の外は、しとしと雨。');
+    await say(o.add ? ['……少しうとうとしていたみたい。', `${Clock.speakTime()}。${wx}`]
+      : [`${Clock.dateLabel()}、${Clock.speakTime()}。`, Clock.daylight ? `……よく眠れた。${wx}` : `……ぐっすり眠ってしまった。${wx}`]);
   },
   async tv() {
     if (G.tvOn) {

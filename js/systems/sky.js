@@ -10,8 +10,8 @@ const SKY_INFO = {
   clear: { label: '夜', name: 'CLEAR NIGHT ― 晴れた夜' },
   day: { label: '昼', name: 'DAYTIME ― 昼下がり' },
 };
-/** Pick a line by weather: (rainy night, clear night, day). */
-const bySky = (rain, clear, day) => (G.sky === 'day' ? day : G.sky === 'clear' ? clear : rain);
+/** Pick a line by weather and time: (rainy night, clear night, day[, rainy day]). */
+const bySky = (rain, clear, day, dayRain) => (G.sky === 'day' ? (G.raining && dayRain !== undefined ? dayRain : day) : G.sky === 'clear' ? clear : rain);
 
 const DAY_GRADE = { gamma: 0.56, lift: 0.03, blueCut: 0.6, sat: 1.12, maxSat: 1.9, warm: [1.05, 1.02, 0.95] };
 /**
@@ -80,6 +80,8 @@ function ensureDay(m) {
 /** How much of a light survives in daylight. */
 function skyLightK(L, m) {
   if (G.sky !== 'day') return 1;
+  // dusk: the shop signs and street lamps come on
+  if (G.tint === 'evening') return !m.outdoor ? 0.75 : L.t === 'neon' ? 0.7 : L.t === 'blink' ? 0.8 : 0.45;
   if (!m.outdoor) return L.t === 'neon' ? 0.45 : L.t === 'tv' ? 0.6 : 0.38;
   if (L.t === 'neon') return 0.22;
   if (L.t === 'blink') return 0.55;
@@ -87,7 +89,8 @@ function skyLightK(L, m) {
 }
 function ambientOf(m) {
   if (G.sky === 'day') {
-    if (m.outdoor) return [255, 252, 244];
+    if (G.tint === 'evening') return m.outdoor ? [236, 206, 196] : m.ambient.map((v, i) => Math.round(v + ([226, 200, 190][i] - v) * 0.6));
+    if (m.outdoor) return G.raining ? [226, 230, 236] : [255, 252, 244];
     return m.ambient.map((v, i) => Math.round(v + ([250, 244, 232][i] - v) * 0.72));
   }
   if (G.sky === 'clear' && m.outdoor) return m.ambient.map((v, i) => Math.min(255, v + [14, 14, 12][i]));

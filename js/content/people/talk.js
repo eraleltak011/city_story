@@ -10,8 +10,8 @@ Content.talk({
     await withPose(pose, async () => {
       await say([bySky('アパートの軒下で、ミケが雨宿りしている。', 'アパートの前で、ミケが毛づくろいしている。', '日なたで、ミケがのびをしている。'), '（しゃがんで、そっと手をのばす）']);
       await say(['にゃあ。'], null, 'ミケ');
-      if (hasItem('treats') && !G.fedMike) {
-        G.fedMike = true;
+      if (hasItem('treats') && !Flags.today('fedMike')) {
+        Flags.markToday('fedMike');
         await say(['ねこのおやつを少しだけあげた。', '……夢中で食べている。かわいい。']);
       } else await say(['のどをゴロゴロ鳴らしている。']);
     });
@@ -39,7 +39,13 @@ Content.talk({
     } else await say(['「CITY FM、毎晩聴いてるんだ。深夜のリクエスト、いつか読まれたいな」'], null, n.name);
   },
   async salaryman(n) {
-    await withPose({ spr: 'hp_wave' }, () => say([bySky('「……雨の夜のレコード屋は、落ち着くね」', '「終電、逃しちゃってね。海でも見て帰ろうかと」', '「昼休みに海を見るのが日課でね」')], null, n.name));
+    const s = n.slot || {};
+    const hello = s.map === 'records' ? '「……雨の夜のレコード屋は、落ち着くね」'
+      : s.map === 'laundry' ? '「週末はね、ここでワイシャツを乾かすのが習慣なんだ。5枚ぶん」'
+        : Clock.phase === 'morning' ? '「おはよう。……このバス、いつも3分遅れるんだよ」'
+          : Clock.daylight ? '「昼休みに海を見るのが日課でね」' : '「終電、逃しちゃってね。海でも見て帰ろうかと」';
+    if (n.mem.today) { await say(['「やあ、また会ったね」'], null, n.name); return; }
+    await withPose({ spr: 'hp_wave' }, () => say([hello], null, n.name));
     if (!hasItem('ticket')) {
       await say(['「このウォークマン、学生時代からずっと使ってるんだ」', '「そうだ、今夜のライブ、行けなくなっちゃって。よかったら」'], null, n.name);
       await getItem('ticket');
@@ -59,7 +65,14 @@ Content.talk({
     } else await say(['「わしも若い頃は、この海沿いを朝まで歩いたもんじゃ」'], null, n.name);
   },
   async ken(n) {
-    await say(['「いらっしゃいませ！ 今夜もいい盤、入ってますよ」', '「レジ横の新入荷は、店主のイチオシです」'], null, n.name);
+    const s = n.slot || {}, m = n.mem;
+    if (s.map === 'cafe') {
+      await say([m.first ? '「あれ、RECORDS で見かける人だ。……水曜は店が休みなんで、ここでサボってます」' : '「お、どうも。水曜はだいたいここにいます」', '「師匠？ 師匠は休みの日は釣りですよ。湾のどこかで糸たれてます」'], null, n.name);
+      return;
+    }
+    if (m.today) { await say(['「ゆっくり見てってください。掘れば掘るほど出てきますから」'], null, n.name); return; }
+    await say([Clock.daylight ? '「いらっしゃいませ！ 昼の新入荷、出してますよ」' : '「いらっしゃいませ！ 今夜もいい盤、入ってますよ」', '「レジ横の新入荷は、店主のイチオシです」'], null, n.name);
+    if (m.regular) await say(['「……実は俺、バンドやってたんです。ベース。今は休止中ですけど」', '「師匠みたいに、いつか自分の店を持つのが夢で」'], null, n.name);
   },
   async baito(n) {
     await say(['「ピッ……あ、すみません、値付け中で」'], null, n.name);
@@ -105,18 +118,10 @@ Content.talk({
       if (c === 0) await say(['「いや、俺はもうちょい海見てるわ。……気をつけてな」'], null, n.name);
     }
   },
-  async mina(n) {
-    await withPose({ spr: 'hp_run' }, () => say([bySky('「あ、こんばんは。……傘、忘れちゃって。雨宿り中」', '「こんばんは！ 洗濯物が乾くの待ってるの。宿題しながら」', '「こんにちは！ 放課後はだいたいこの辺を歩いてるよ」')], null, n.name));
-    await say(['「ゲームセンターのガチャ、カセットのキーホルダーが出るんだって。かわいいよね」'], null, n.name);
-  },
   async taisho(n) {
     await say([bySky('「らっしゃい！ 雨の日のラーメンは格別だよ」', '「らっしゃい！ 今夜もスープの出来は上々だ」', '「昼は仕込みでね。夜にまたおいで」')], null, n.name);
     if (hasItem('ramen')) await say(['「どうだった、うちの一杯は。……また来なよ」'], null, n.name);
     else await say(['「カウンターにすわんな。屋台のころからの味だ、すぐ作るよ」'], null, n.name);
-  },
-  async bather(n) {
-    await say([G.map.id === 'east' ? '「なんだ、今日は定休日かあ。……となり町の湯まで歩くか」' : G.map.id === 'arcade' ? '「昼風呂のあとの散歩が、いちばんのぜいたくでね」' : '「ふう……湯上がりは、夜風が気持ちいいねえ」'], null, n.name);
-    if (G.map.id !== 'east') await say(['「お嬢ちゃん、上がったらコーヒー牛乳だよ。腰に手をあてて、ぐいっとね」'], null, n.name);
   },
   async yankee(n) {
     await say(['「……なんだよ。今、自己ベスト更新中なんだ」'], null, n.name);

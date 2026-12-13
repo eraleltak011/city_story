@@ -7,8 +7,7 @@
 const town = Content.map({
   ...STRIP,
   id: 'town',
-  title: 'SEASIDE AVENUE ― AM 1:24',
-  titleDay: 'SEASIDE AVENUE ― PM 3:10',
+  title: 'SEASIDE AVENUE',   // the toast adds the time of day
   dayWash: seaWash(100, 245),
   src: 'assets/map_center.jpeg',
   img: 'assets/map_town_px.png',
@@ -129,7 +128,6 @@ town.npcs = [
   { id: 'mike', spr: 'cat_sit', x: 1110, y: 1302, name: 'ミケ' },
   { id: 'tora', spr: 'cat_walk', x: 900, y: 888, wander: [700, 1240], name: '茶トラ', sky: 'cd' },
   { id: 'mayu', spr: 'tf_girl', x: 1180, y: 885, name: 'マユ', sky: 'cd' },
-  { id: 'salaryman', spr: 'tf_walkman', x: 590, y: 340, name: '会社員', sky: 'cd' },
   { id: 'skater', spr: 'tf_skater', x: 2305, y: 776, name: 'スケボー少年', sky: 'd' },
   { id: 'biker', spr: 'tf_biker', x: 560, y: 905, name: '革ジャンの人', sky: 'r' },
   { id: 'grandpa', spr: 'tf_grandpa', x: 1480, y: 338, name: 'おじいさん', sky: 'cd' },

@@ -6,7 +6,7 @@
 function heroPose() {
   if (G.pose) return G.pose;
   const m = G.map, h = G.hero;
-  if (m.outdoor && G.sky === 'rain' && hasItem('umbrella') && !h.moving && !h.sit && (G.idleT || 0) > 1.2) return { spr: 'hp_umbrella' };
+  if (m.outdoor && G.raining && hasItem('umbrella') && !h.moving && !h.sit && (G.idleT || 0) > 1.2) return { spr: 'hp_umbrella' };
   return null;
 }
 function drawPose(p) {

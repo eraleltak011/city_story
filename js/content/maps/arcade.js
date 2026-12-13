@@ -7,8 +7,7 @@
 const arcade = Content.map({
   ...STRIP,
   id: 'arcade',
-  title: 'NEON ARCADE ― AM 2:05',
-  titleDay: 'NEON ARCADE ― PM 3:55',
+  title: 'NEON ARCADE',   // the toast adds the time of day
   dayWash: seaWash(70, 225),
   src: 'assets/map_arcade.jpeg', img: 'assets/map_arcade_px.png', fgImg: 'assets/fg_arcade.png',
   ambient: [90, 96, 166],
@@ -90,8 +89,6 @@ const arcade = Content.map({
 });
 arcade.npcs = [
   { id: 'clerk', spr: 'tk_clerk', x: 440, y: 1196, name: 'コンビニ店員' },
-  { id: 'mina', spr: 'mn_d0', x: 1120, y: 1192, name: 'ミナ', sky: 'r' },
-  { id: 'bather', spr: 'yk_d0', walk: 'yk', x: 1620, y: 1215, route: [[1620, 1215], [2040, 1215]], name: 'おじさん', sky: 'd' },
 ];
 arcade.fg = [
   ...[57, 650, 1442, 2528].map((x) => palmD(x, 140, 352)),

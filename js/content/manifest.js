@@ -43,6 +43,7 @@ const CONTENT_FILES = [
   'content/actions/rooftop.js',
   // people
   'content/people/talk.js',
+  'content/people/residents.js',
 ];
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */
