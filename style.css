@@ -175,6 +175,10 @@ body.talking #pad { opacity: 0 !important; }
 #loading { position: absolute; inset: 0; z-index: 10; background: #05040a; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; letter-spacing: .2em; color: var(--cyan); }
 #loading i { width: 10px; height: 10px; background: var(--pink); animation: blink .4s steps(2) infinite; }
 #loading.hide { display: none; }
+#loading.error { flex-direction: column; gap: 18px; letter-spacing: .08em; text-align: center; padding: 24px; }
+#loading.error .msg { color: #fff; line-height: 1.8; }
+#loading.error small { color: var(--cyan); font-size: 12px; word-break: break-all; }
+#loading.error button { font: inherit; color: #05040a; background: var(--cyan); border: 0; padding: 8px 22px; letter-spacing: .2em; }
 
 /* ---------- PC ---------- */
 #title .start .pc, #chill .pc { display: none; }

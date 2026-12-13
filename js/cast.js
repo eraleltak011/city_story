@@ -667,7 +667,6 @@ function initCast(img) {
   // music notes from the pack replace the procedural ones
   NOTE_SPRITES.length = 0;
   for (let i = 0; i < 4; i++) NOTE_SPRITES.push(sprCanvas(`fx_note${i}`));
-  for (const m of Object.values(MAPS)) if (m.lanes) buildCarTypes(m);
   initBagUi();
   giveItem('phones');
   updateBagBtn();

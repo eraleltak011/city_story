@@ -176,13 +176,14 @@ class AudioEngine {
     this.rainOn = on;
     if (!this.ctx) return;
     this.ramp(this.rainGain.gain, (this.outdoor ? 0.2 : 0.035) * this.rainK(), dur);
+    this.ramp(this.rumble.gain, (this.outdoor ? 0.16 : 0.05) * this.rainK(), dur);
   }
   /** Indoor/outdoor acoustic mix. */
   setOutdoor(out, dur = 0.5) {
     if (!this.ctx) return;
     this.outdoor = out;
     this.ramp(this.rainGain.gain, (out ? 0.2 : 0.035) * this.rainK(), dur);
-    this.ramp(this.rumble.gain, out ? 0.16 : 0.05, dur);
+    this.ramp(this.rumble.gain, (out ? 0.16 : 0.05) * this.rainK(), dur);
     this.ramp(this.rainLP.frequency, out ? 5200 : 700, dur);
     this.ramp(this.mfilt.frequency, out ? 9000 : 20000, dur);
     this.ramp(this.mvol.gain, out ? 0.82 : 1, dur);
@@ -226,10 +227,9 @@ class AudioEngine {
     this.idx = ((i % this.songCount) + this.songCount) % this.songCount;
     this.playing = true;
     if (this.idx >= SONGS.length) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.custom.buf; src.loop = true;
-      src.connect(this.music); src.start();
-      this.customSrc = src;
+      this.mediaEl.currentTime = 0;
+      this.mediaEl.play().catch(() => {});
+      this.customSrc = this.mediaEl;
     } else {
       const s = SONGS[this.idx];
       this.song = s;
@@ -242,7 +242,7 @@ class AudioEngine {
   }
   stop() {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
-    if (this.customSrc) { try { this.customSrc.stop(); } catch (e) { /* already stopped */ } this.customSrc = null; }
+    if (this.customSrc) { this.customSrc.pause(); this.customSrc = null; }
     this.playing = false;
     this.onChange && this.onChange();
   }
@@ -250,11 +250,30 @@ class AudioEngine {
   next() { this.play(this.idx + 1); }
   prev() { this.play(this.idx - 1); }
 
+  /**
+   * Your own audio file. It is streamed through one <audio> element (a long
+   * DJ mix would take hundreds of MB decoded), and the previous file is let go.
+   */
   async loadFile(file) {
     this.init();
-    const ab = await file.arrayBuffer();
-    const buf = await new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej));
-    this.custom = { title: file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 40), buf };
+    if (!this.mediaEl) {
+      this.mediaEl = new Audio();
+      this.mediaEl.loop = true;
+      this.mediaEl.preload = 'auto';
+      this.ctx.createMediaElementSource(this.mediaEl).connect(this.music);
+    }
+    const el = this.mediaEl, url = URL.createObjectURL(file);
+    this.stop();
+    await new Promise((res, rej) => {
+      const ok = () => { off(); res(); }, bad = () => { off(); rej(new Error('cannot play this file')); };
+      const off = () => { el.removeEventListener('canplay', ok); el.removeEventListener('error', bad); };
+      el.addEventListener('canplay', ok); el.addEventListener('error', bad);
+      el.src = url;
+      el.load();
+    }).catch((e) => { URL.revokeObjectURL(url); throw e; });
+    if (this.customUrl) URL.revokeObjectURL(this.customUrl);
+    this.customUrl = url;
+    this.custom = { title: file.name.replace(/\.[^.]+$/, '').toUpperCase().slice(0, 40) };
     this.play(SONGS.length);
   }
 

@@ -42,6 +42,7 @@ const G = {
   noteT: 0,
   sky: 'rain',
   pose: null, idleT: 0, dust: [], twinkles: [],
+  errors: [], errStreak: 0, acting: false,
 };
 try { const v = localStorage.getItem('cityfm.sky'); if (['rain', 'clear', 'day'].includes(v)) G.sky = v; } catch (e) { /* private mode */ }
 
@@ -870,7 +871,7 @@ function applySkyUi() {
   skyBtn.setAttribute('aria-label', `天気・時間：${SKY_INFO[G.sky].name}`);
 }
 async function setSky(mode) {
-  if (G.skyBusy || mode === G.sky) return;
+  if (G.skyBusy || G.mode === 'transition' || mode === G.sky) return;
   G.skyBusy = true;
   const fade = G.mode === 'play' || G.mode === 'chill';
   if (fade) { $('#fade').classList.add('on'); await wait(380); }
@@ -906,11 +907,13 @@ async function enterShop(id, lines) {
 }
 
 async function interact(it) {
-  if (G.mode !== 'play') return;
+  if (G.mode !== 'play' || G.acting) return;
   G.path = null; G.marker = null; G.pendingAct = null;
   G.hero.face = it.face; G.hero.moving = false;
   const fn = ACTIONS[it.id];
-  if (fn) await fn(it);
+  if (!fn) return;
+  G.acting = true;
+  try { await fn(it); } catch (err) { reportError(err, 'action:' + it.id); } finally { G.acting = false; }
 }
 
 function enterChill(it) {
@@ -936,14 +939,25 @@ function exitChill() {
 }
 
 async function goTo(to, spawn, face) {
-  if (G.mode === 'transition') return;
+  if (G.mode === 'transition' || G.skyBusy) return false;
+  const back = G.mode;
   G.mode = 'transition';
   G.path = null; G.marker = null; G.pendingAct = null; endJoy();
   audio.door();
-  audio.setOutdoor(MAPS[to].outdoor, 0.5);
   $('#fade').classList.add('on');
-  await wait(520);
+  const [ok] = await Promise.all([MapLoader.load(to).then(() => true, () => false), wait(520)]);
+  if (!ok) {
+    // the picture would not load: stay here, and let the door be tried again
+    $('#fade').classList.remove('on');
+    G.armed = false;
+    G.doorCool = G.t + 2;
+    G.mode = back === 'transition' ? 'play' : back;
+    toast('読み込みに失敗しました。\n電波の良いところで、もう一度どうぞ。', 3200);
+    return false;
+  }
+  audio.setOutdoor(MAPS[to].outdoor, 0.5);
   setMap(to);
+  MapLoader.prefetchAround(to);
   const h = G.hero;
   h.x = spawn.x; h.y = spawn.y; h.face = face; h.moving = false;
   G.armed = false;
@@ -953,6 +967,7 @@ async function goTo(to, spawn, face) {
   await wait(380);
   G.mode = 'play';
   toast((G.sky === 'day' && MAPS[to].titleDay) || MAPS[to].title, 2000);
+  return true;
 }
 
 // ================================================================ input
@@ -1075,13 +1090,14 @@ function onTap(cx, cy) {
   }
   walkTo(wx, wy, null);
 }
-function walkTo(x, y, it) {
+function walkTo(x, y, it, quiet) {
   const p = findPath(G.map, G.hero.x, G.hero.y, x, y);
   if (!p || !p.length) { G.marker = { x, y, t: 0, bad: true }; return; }
+  if (it && !quiet) it.chase = 0;
   G.path = p; G.pendingAct = it; G.stuck = 0;
   const e = p[p.length - 1];
   G.marker = { x: e.x, y: e.y, t: 0 };
-  audio.click();
+  if (!quiet) audio.click();
 }
 
 // action button
@@ -1249,15 +1265,21 @@ function updateHero(dt) {
       const dx = wp.x - h.x, dy = wp.y - h.y, d = Math.hypot(dx, dy);
       const step = HERO_SPEED * m.hs * dt;
       if (d <= step) {
-        const ox = h.x, oy = h.y;
         tryMove(dx, dy);
-        if (Math.hypot(h.x - ox, h.y - oy) > 0.01 || d < 1) G.path.shift();
-        else G.path.shift();
-        if (!G.path.length) arrive();
-        vx = dx; vy = dy;
-        h.moving = true;
-        setFace(dx, dy);
-        animate(dt, 1);
+        // only a waypoint the hero really reached is used up; one behind a
+        // corner stays, and the stuck timer below gives up on it if need be
+        if (Math.hypot(wp.x - h.x, wp.y - h.y) <= m.hs * 1.5) {
+          G.path.shift();
+          G.stuck = 0;
+          if (!G.path.length) arrive();
+          h.moving = true;
+          setFace(dx, dy);
+          animate(dt, 1);
+          return;
+        }
+        G.stuck += dt;
+        if (G.stuck > 0.35) { G.path = null; G.marker = null; G.pendingAct = null; }
+        h.moving = false;
         return;
       }
       vx = dx / d; vy = dy / d;
@@ -1302,7 +1324,25 @@ function footstep() {
 function arrive() {
   G.path = null; G.marker = null;
   const it = G.pendingAct; G.pendingAct = null;
-  if (it && inRect(it.zone, G.hero.x, G.hero.y)) interact(it);
+  if (!it) return;
+  if (inRect(it.zone, G.hero.x, G.hero.y)) { interact(it); return; }
+  // someone who walks about: close enough to talk counts, otherwise follow them
+  const n = it.npc;
+  if (n) {
+    const d = Math.hypot(n.cx - G.hero.x, n.cy - G.hero.y);
+    if (d < 46 * G.map.hs) interact(it);
+    else if ((it.chase = (it.chase || 0) + 1) < 4) walkTo(it.spot.x, it.spot.y, it, true);
+  }
+}
+/** While walking up to a cast member who moves, keep the path pointed at them. */
+function chaseNpc(dt) {
+  const it = G.pendingAct;
+  if (!it || !it.npc || !G.path || !G.path.length) return;
+  G.chaseT = (G.chaseT || 0) + dt;
+  if (G.chaseT < 0.3) return;
+  G.chaseT = 0;
+  const e = G.path[G.path.length - 1];
+  if (Math.hypot(e.x - it.spot.x, e.y - it.spot.y) > 10 * G.map.hs) walkTo(it.spot.x, it.spot.y, it, true);
 }
 
 function updateNear(dt) {
@@ -1329,7 +1369,7 @@ function updateNear(dt) {
 function updateTriggers() {
   const m = G.map, h = G.hero;
   // the outdoor strips join at their left / right edges
-  if (m.edges && G.mode === 'play') {
+  if (m.edges && G.mode === 'play' && G.t > (G.doorCool || 0)) {
     const ex = 18 * S;
     const side = h.x < ex ? 'left' : h.x > m.w - ex ? 'right' : null;
     if (side && m.edges[side]) { crossSeam(m, side); return; }
@@ -1529,6 +1569,7 @@ function updateFx(dt) {
 }
 
 function update(dt) {
+  chaseNpc(dt);
   G.t += dt;
   audio.sample();
   // bass level + kick transient -> drives neon / speaker / EQ glow
@@ -2024,14 +2065,57 @@ function drawHud(dt) {
 }
 
 // ================================================================ boot
-function loadImg(src) {
+function loadImgOnce(src) {
   return new Promise((res, rej) => {
     const i = new Image();
     i.onload = () => res(i);
-    i.onerror = rej;
+    i.onerror = () => rej(new Error(`image failed: ${src}`));
     i.src = src;
   });
 }
+/** Images retry with a short back-off before giving up (spotty phone connections). */
+async function loadImg(src, tries = 3) {
+  for (let k = 0; ; k++) {
+    try { return await loadImgOnce(k ? `${src}${src.includes('?') ? '&' : '?'}retry=${k}` : src); } catch (e) {
+      if (k + 1 >= tries) throw e;
+      await wait(400 * (k + 1));
+    }
+  }
+}
+
+/** Map pictures load on demand: the map you are on first, its neighbours next. */
+const MapLoader = {
+  jobs: new Map(),
+  ready: (id) => !!(MAPS[id] && MAPS[id].fgPieces),
+  load(id) {
+    const m = MAPS[id];
+    if (!m) return Promise.reject(new Error(`no map ${id}`));
+    if (m.fgPieces) return Promise.resolve(m);
+    if (this.jobs.has(id)) return this.jobs.get(id);
+    const job = Promise.all([loadImg(m.img), loadImg(m.fgImg)]).then(([img, fg]) => {
+      m.vimg = img;
+      buildForeground(m, fg);
+      if (m.carSprite) buildCarSprites(m);
+      if (m.lanes && sprImg) buildCarTypes(m);
+      return m;
+    });
+    this.jobs.set(id, job);
+    job.catch(() => this.jobs.delete(id));   // a failed load may be tried again
+    return job;
+  },
+  /** Doors and street ends lead to these: warm them up while the player looks around. */
+  neighbours(id) {
+    const m = MAPS[id], out = new Set();
+    for (const t of m.triggers || []) out.add(t.to);
+    for (const k of ['left', 'right']) if (m.edges && m.edges[k]) out.add(m.edges[k]);
+    out.delete(id);
+    return [...out];
+  },
+  prefetchAround(id) {
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 300));
+    for (const n of this.neighbours(id)) idle(() => this.load(n).catch(() => {}));
+  },
+};
 
 let last = performance.now();
 function loop(now) {
@@ -2043,10 +2127,34 @@ function loop(now) {
     update(dt);
     render();
     drawHud(dt);
+    G.errStreak = 0;
   } catch (err) {
-    // never let one bad frame freeze the game
-    if (!loop.warned) { console.error(err); loop.warned = true; }
+    // never let one bad frame freeze the game, but never hide a broken one either
+    reportError(err, 'frame');
+    if (++G.errStreak > 90) showCrash();
   }
+}
+
+/** Every error is kept (deduplicated) in G.errors and logged once per kind. */
+function reportError(err, where) {
+  const msg = `${where}: ${(err && err.message) || err}`;
+  const rec = G.errors.find((e) => e.msg === msg);
+  if (rec) { rec.n++; return; }
+  G.errors.push({ msg, n: 1, t: G.t, stack: err && err.stack });
+  if (G.errors.length > 30) G.errors.shift();
+  console.error('[CITY FM]', msg, err);
+}
+addEventListener('error', (e) => reportError(e.error || e.message, 'window'));
+addEventListener('unhandledrejection', (e) => reportError(e.reason, 'promise'));
+/** Many failing frames in a row: say so on screen and offer a way out. */
+function showCrash() {
+  const el = $('#loading');
+  if (!el.classList.contains('hide')) return;
+  el.classList.remove('hide');
+  el.classList.add('error');
+  el.innerHTML = '<div class="msg">描画中にエラーが続いています<br><small></small></div><button>再読み込み</button>';
+  el.querySelector('small').textContent = G.errors.length ? G.errors[G.errors.length - 1].msg.slice(0, 120) : '';
+  el.querySelector('button').onclick = () => location.reload();
 }
 
 async function startGame() {
@@ -2071,24 +2179,25 @@ $('#title').addEventListener('click', startGame);
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
-  const maps = Object.values(MAPS), n = maps.length;
-  const imgs = await Promise.all([
-    ...maps.map((m) => loadImg(m.img)), ...maps.map((m) => loadImg(m.fgImg)), loadImg('assets/hero_px.png'),
-    loadImg('assets/sprites_v2.png'),
-  ]);
-  maps.forEach((m, i) => {
-    m.vimg = imgs[i];
-    // world coordinates stay in the original picture's pixels (1752 x 2336 unless the map says)
-    m.w = m.w || 1752; m.h = m.h || 2336;
-    buildForeground(m, imgs[i + n]);
-  });
-  heroSheet = imgs[2 * n];
-  buildCarSprites(MAPS.town);
-  initCast(imgs[2 * n + 1]);
-  resize();
   const q = new URLSearchParams(location.search).get('map');
   const startMap = MAPS[q] ? q : 'home';
+  let imgs;
+  try {
+    imgs = await Promise.all([loadImg('assets/hero_px.png'), loadImg('assets/sprites_v2.png'), MapLoader.load(startMap)]);
+  } catch (err) {
+    reportError(err, 'boot');
+    const el = $('#loading');
+    el.classList.add('error');
+    el.innerHTML = '<div class="msg">読み込みに失敗しました<br><small>通信状態を確認してください</small></div><button>もう一度</button>';
+    el.querySelector('button').onclick = () => location.reload();
+    return;
+  }
+  heroSheet = imgs[0];
+  initCast(imgs[1]);
+  if (MAPS[startMap].lanes) buildCarTypes(MAPS[startMap]);
+  resize();
   setMap(startMap);
+  MapLoader.prefetchAround(startMap);
   applySkyUi();
   const sp = G.map.start;
   G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0;
@@ -2098,7 +2207,7 @@ async function boot() {
   audio.onChange();
   requestAnimationFrame(loop);
   // expose for debugging
-  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag };
+  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag, MapLoader, reportError };
 }
 
 addEventListener('resize', () => resize());

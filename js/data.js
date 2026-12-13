@@ -959,6 +959,9 @@ laundry.npcs = [
 ];
 const ALL_MAPS = [town, bay, east, arcade, home, records, diner, cafe, studio, gamecenter, sento, rooftop, ramenShop, laundry];
 for (const m of ALL_MAPS) {
+  // world coordinates stay in the original picture's pixels (1752 x 2336 unless the map says)
+  m.w = m.w || 1752; m.h = m.h || 2336;
+  m.hs = m.heroH / 52;   // source px per hero art px: needed before a map is ever shown (seam spawns)
   m.npcs = (m.npcs || []).map((n) => ({ ...n, x: n.x * S, y: n.y * S, wander: n.wander && n.wander.map((v) => v * S), clip: n.clip && n.clip * S, talkAt: n.talkAt && [n.talkAt[0] * S, n.talkAt[1] * S, n.talkAt[2]], route: n.route && n.route.map(([x, y]) => [x * S, y * S]) }));
   if (m.rows) m.rows = m.rows.map((v) => v * S);
   for (const t of m.triggers) if (!t.spawn) { t.spawn = ENTRY; t.face = 1; }   // into a shop
