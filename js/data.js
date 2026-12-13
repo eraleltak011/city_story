@@ -136,7 +136,7 @@ const town = {
     benchIt(2151, 2235, 624, 671), benchIt(2395, 2479, 624, 671),
   ],
   triggers: [
-    { rect: R([950, 1287, 1000, 1299]), to: 'home', spawn: P(830, 1870), face: 1 },
+    { rect: R([950, 1287, 1000, 1299]), to: 'home', spawn: P(830, 1662), face: 1 },
     // shop doors, just under each facade
     { rect: R([1035, 856, 1093, 868]), to: 'records' },
     { rect: R([1325, 843, 1375, 855]), to: 'cafe' },
@@ -413,7 +413,8 @@ const home = {
   heroH: 236,
   bg: '#171b24',
   ambient: [132, 118, 158],
-  walk: [[118, 792, 1545, 1712], [585, 1700, 1075, 1875], [748, 1860, 912, 1998]].map(R),
+  // the floor ends at the south wall: the door is a picture on that wall, so you stop in front of it
+  walk: [[118, 792, 1545, 1712]].map(R),
   blocks: [
     [520, 780, 1140, 848],      // DJ desk
     [1140, 780, 1336, 806],     // record wagon
@@ -456,9 +457,9 @@ const home = {
     { id: 'synth', icon: '♪', hit: [1425, 826, 1550, 1168], zone: [1330, 860, 1428, 1150], spot: [1385, 1000], face: 3 },
     { id: 'plant', icon: '!', hit: [1395, 1100, 1550, 1390], zone: [1320, 1200, 1398, 1385], spot: [1358, 1290], face: 3 },
     { id: 'rhythm', icon: '♪', hit: [1438, 1415, 1550, 1715], zone: [1340, 1430, 1440, 1700], spot: [1395, 1560], face: 3 },
-    { id: 'door', icon: '!', hit: [745, 1740, 915, 1998], zone: [740, 1880, 920, 1998], spot: [830, 1975], face: 0 },
+    { id: 'door', icon: '!', hit: [745, 1716, 915, 1840], zone: [740, 1630, 920, 1712], spot: [830, 1690], face: 0 },
   ],
-  triggers: [{ rect: R([752, 1952, 908, 1998]), to: 'town', spawn: P(975, 1312), face: 0 }],
+  triggers: [{ rect: R([775, 1698, 885, 1712]), to: 'town', spawn: P(975, 1312), face: 0 }],
   windowGlass: R([452, 262, 1145, 528]),
   dayWash: [{ r: [452, 262, 1145, 528], top: '#a4d4f4', bottom: '#dceef7', k: 0.74 }],
   noteSpots: [P(690, 635), P(962, 635), P(578, 540), P(1080, 540)],
