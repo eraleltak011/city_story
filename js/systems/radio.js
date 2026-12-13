@@ -120,9 +120,12 @@ const RadioUi = {
     if (!this.busy) this.next();
   },
   next() {
-    const it = this.queue.shift();
-    if (!it) { this.busy = false; return; }
+    if (!this.queue.length) { this.busy = false; return; }
     this.busy = true;
+    // a toast (map name, a new item) has the same spot: wait until it fades
+    const t = document.getElementById('toast');
+    if (t && t.classList.contains('on')) { setTimeout(() => this.next(), 700); return; }
+    const it = this.queue.shift();
     if (!this.el) {
       this.el = document.createElement('div');
       this.el.id = 'radioTalk';
@@ -134,7 +137,13 @@ const RadioUi = {
     this.el.append(b, s);
     this.el.classList.remove('on'); void this.el.offsetWidth; this.el.classList.add('on');
     const ms = Math.min(9000, 2600 + it[1].length * 90);
-    setTimeout(() => { this.el.classList.remove('on'); setTimeout(() => this.next(), 400); }, ms);
+    // step aside early if a toast comes up meanwhile
+    const until = performance.now() + ms;
+    const tick = () => {
+      if (performance.now() < until && !(t && t.classList.contains('on'))) { setTimeout(tick, 200); return; }
+      this.el.classList.remove('on'); setTimeout(() => this.next(), 400);
+    };
+    setTimeout(tick, 200);
   },
 };
 /** Tap the station name: what's on, and what the DJ said lately. */

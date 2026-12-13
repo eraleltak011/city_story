@@ -292,7 +292,7 @@ body.dbg #dbgPanel { display: block; }
 #crate .bins button.on { background: var(--yellow); color: #1a0a2a; }
 #crate .bins button.dim { opacity: .45; }
 #crate .stage { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; padding: 6px 0 14px; }
-#crate .stack { position: relative; width: min(46vw, 168px); aspect-ratio: 1; touch-action: pan-y; }
+#crate .stack { position: relative; width: min(60vw, 240px, 34vh); aspect-ratio: 1; touch-action: pan-y; }
 #crate .stack canvas { position: absolute; image-rendering: pixelated; }
 #crate .sleeve { inset: 0; width: 100%; height: 100%; box-shadow: 0 6px 14px rgba(0,0,0,.55), 0 0 0 1px #05040a; }
 #crate .b1 { width: 92%; height: 92%; left: 12%; top: -5%; filter: brightness(.55); }
