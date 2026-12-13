@@ -52,9 +52,23 @@ const ITEMS = {
   cassette: { name: 'デモテープ', desc: 'リスナーから局に届いた1本。ダビングしてもらった。' },
   pass: { name: 'ゲストパス', desc: 'CITY FM 80.5 の入館証。これで迷子あつかいされない。' },
   mic: { name: 'ノベルティのマイク', desc: '局のノベルティ。手のひらサイズ。' },
+  hotcake: { name: 'ホットケーキ', desc: 'マスターの厚焼き。バターがじゅわっととけていく。' },
+  napolitan: { name: 'ナポリタン', desc: '喫茶店の鉄板ナポリタン。ケチャップの甘い香り。' },
+  cornsoup: { name: 'コーンスープ缶', desc: '最後の1粒が、どうしても出てこない。' },
+  radio: { name: 'ポケットラジオ', desc: '売店で買った。CITY FM 80.5 にぴったり合わせてある。' },
+  tote: { name: 'トートバッグ', desc: 'コンビニのくじで当たった。夕焼けのイラストつき。' },
+  coin: { name: 'ゲームセンターのメダル', desc: '両替機から出てきた1枚。ポケットの中でちゃりんと鳴る。' },
+  duck: { name: 'アヒルのぬいぐるみ', desc: 'クレーンゲームの景品。3回目でつかめた。' },
+  capsule: { name: 'ガチャのカプセル', desc: '中身は小さなカセットテープのキーホルダー。' },
+  coffeemilk: { name: 'コーヒー牛乳', desc: '湯上がりの1本。腰に手をあてて飲むのが作法。' },
+  basin: { name: '黄色い洗面器', desc: '番台のおばあちゃんが「持っていき」とくれた。カコーンといい音がする。' },
+  lockerkey: { name: 'ロッカーのカギ', desc: '銭湯の古いロッカーキー。「もう使ってないから記念に」とのこと。' },
+  ramen: { name: '夜鳴きラーメン', desc: '深夜のしょうゆラーメン。おなかの中で、まだあたたかい。' },
+  walkie: { name: 'トランシーバー', desc: '無線の人にもらった。ザザッ……ときどき、知らない誰かの声がする。' },
+  startape: { name: 'ケンジのミックステープ', desc: 'ラベルに星のマーク。「夜の散歩用 ― B面がおすすめ」' },
 };
-const ITEM_ORDER = ['phones', 'keys', 'album', 'vinyl', 'walkman', 'ticket', 'photo', 'umbrella', 'treats', 'creamsoda', 'shake', 'burger', 'icedcoffee', 'cassette', 'pass', 'mic'];
-const ITEM_ICON = { phones: 'it_phones', keys: 'it_keys', album: 'it_album', vinyl: 'it_vinyl', walkman: 'it_walkman', ticket: 'it_ticket', photo: 'it_photo', umbrella: 'it_umbrella', treats: 'it_treats', creamsoda: 'it_creamsoda', shake: 'it_shake', burger: 'it_burger', icedcoffee: 'it_icedcoffee', cassette: 'it_cassette', pass: 'it_pass', mic: 'it_mic' };
+const ITEM_ORDER = ['phones', 'keys', 'album', 'vinyl', 'walkman', 'ticket', 'photo', 'umbrella', 'treats', 'creamsoda', 'shake', 'burger', 'icedcoffee', 'hotcake', 'napolitan', 'cassette', 'pass', 'mic', 'radio', 'walkie', 'startape', 'cornsoup', 'tote', 'coin', 'duck', 'capsule', 'coffeemilk', 'basin', 'lockerkey', 'ramen'];
+const ITEM_ICON = { hotcake: 'it_hotcake', napolitan: 'it_napolitan', cornsoup: 'it_cornsoup', radio: 'it_radio', tote: 'it_tote', coin: 'it_coin', duck: 'it_duck', capsule: 'it_capsule', coffeemilk: 'it_coffeemilk', basin: 'it_basin', lockerkey: 'it_lockerkey', ramen: 'it_ramen', walkie: 'it_walkie', startape: 'it_startape', phones: 'it_phones', keys: 'it_keys', album: 'it_album', vinyl: 'it_vinyl', walkman: 'it_walkman', ticket: 'it_ticket', photo: 'it_photo', umbrella: 'it_umbrella', treats: 'it_treats', creamsoda: 'it_creamsoda', shake: 'it_shake', burger: 'it_burger', icedcoffee: 'it_icedcoffee', cassette: 'it_cassette', pass: 'it_pass', mic: 'it_mic' };
 const bag = new Set();
 try { for (const id of JSON.parse(localStorage.getItem('cityfm.items') || '[]')) if (ITEMS[id]) bag.add(id); } catch (e) { /* private mode */ }
 const hasItem = (id) => bag.has(id);
@@ -72,6 +86,42 @@ async function getItem(id) {
   if (G.pose && G.pose.spr === 'hp_jump') G.pose = null;
   return true;
 }
+// ---- record collection: sleeves picked up around town (separate tab of the bag)
+const RECORDS = {
+  rec_sunset: { name: 'SUNSET DRIVE', desc: '夕焼けの海岸線。A面1曲目から、もう窓を開けたくなる。' },
+  rec_highway: { name: 'MIDNIGHT HIGHWAY', desc: '湾岸線のオレンジの街灯が、ジャケットいっぱいに流れていく。' },
+  rec_pool: { name: 'POOLSIDE', desc: 'プールサイドのデッキチェア。夏の終わりの音がする。' },
+  rec_tower2: { name: 'CITY LIGHTS', desc: '夜のタワーと高層ビル。ベースラインがやたらと太い。' },
+  rec_coast: { name: 'COASTLINE', desc: '白い灯台と、青すぎる空。帯に「ドライブのおともに」。' },
+  rec_tropical: { name: 'TROPICAL NIGHT', desc: 'ヤシの木のシルエット。B面はほとんどインスト。' },
+  rec_lady: { name: 'NEON LADY', desc: 'ネオン街に立つ女の人。歌声がガラスみたいに澄んでいる。' },
+  rec_rain: { name: 'RAINY CITY', desc: '雨ににじむ信号。今夜みたいな夜のための1枚。' },
+  rec_pier: { name: 'PIER 80', desc: '桟橋と、遠くのコンテナ船。サックスがずっと鳴っている。' },
+  rec_deck: { name: 'CASSETTE DECK', desc: 'ジャケットがそのままカセットデッキ。……レコードなのに。' },
+  rec_game: { name: 'HIGH SCORE NIGHTS', desc: 'ゲームセンターのハイスコア記念。ピコピコ音のシティポップ。' },
+  rec_sento: { name: 'YUKEMURI CITY', desc: '番台のおばあちゃんの、若い頃の愛聴盤らしい。' },
+  rec_tower: { name: 'ANTENNA LOVE', desc: 'CITY FMの屋上で見つけた、局の古いノベルティ盤。' },
+  rec_ramen: { name: 'MIDNIGHT NOODLE', desc: '大将いわく「うちの店のテーマ曲」。湯気の向こうのファンク。' },
+  rec_bay: { name: 'BAYSIDE PIER', desc: '双眼鏡でのぞいた、湾岸の夜景そのままのジャケット。' },
+};
+const REC_ORDER = Object.keys(RECORDS);
+const recs = new Set();
+try { for (const id of JSON.parse(localStorage.getItem('cityfm.recs') || '[]')) if (RECORDS[id]) recs.add(id); } catch (e) { /* private mode */ }
+const hasRec = (id) => recs.has(id);
+/** A new sleeve for the collection, shown like an item. */
+async function getRecord(id) {
+  if (!id || recs.has(id)) return false;
+  recs.add(id);
+  try { localStorage.setItem('cityfm.recs', JSON.stringify([...recs])); } catch (e) { /* private mode */ }
+  updateBagBtn();
+  audio.arp([67, 71, 74, 79, 83], 0.08);
+  sparkleBurst(G.hero.x, G.hero.y - 30 * G.map.hs);
+  await say([`レコード「${RECORDS[id].name}」をコレクションに加えた！`, RECORDS[id].desc], null, '', { rec: id });
+  return true;
+}
+/** The next sleeve from the record shop bins that isn't in the collection yet. */
+const nextBinRecord = () => REC_ORDER.slice(0, 10).find((id) => !recs.has(id));
+
 /** Run an async conversation while the hero holds a pose. */
 async function withPose(pose, fn) {
   G.pose = pose;
@@ -79,13 +129,17 @@ async function withPose(pose, fn) {
 }
 
 // ================================================================ portraits
-const NAME_PORTRAIT = { 店主: 'pt_owner', マスター: 'pt_master', ウェイトレス: 'pt_waitress', ミケ: 'pt_cat' };
-const MOODS = { happy: 'pt_hero_happy', wow: 'pt_hero_wow', calm: 'pt_hero_calm', think: 'pt_hero_think' };
+const NAME_PORTRAIT = { 店主: 'pt_owner', マスター: 'pt_master', ウェイトレス: 'pt_waitress', ミケ: 'pt_cat', ケンジ: 'pt_kenji', おばあちゃん: 'pt_grandma', 大将: 'pt_ramen', リーゼントの人: 'pt_yankee' };
+const MOODS = { happy: 'pt_hero_happy', wow: 'pt_hero_wow', calm: 'pt_hero_calm', think: 'pt_hero_think', smug: 'pt_hero_smug', sleepy: 'pt_hero_sleepy', sparkle: 'pt_hero_sparkle', blush: 'pt_hero_blush' };
 /** Guess the hero's face from her line (explicit [mood] tags win). */
 function heroMood(text) {
+  if (/えへ|照れ|はずかし|ドキッ/.test(text)) return 'blush';
+  if (/ふあ|眠|うとうと|あくび/.test(text)) return 'sleepy';
+  if (/すごい|やった|きらきら|最高|ハイスコア/.test(text)) return 'sparkle';
+  if (/ふふん|でしょ|まあね|さすが/.test(text)) return 'smug';
   if (/[！!]/.test(text)) return 'wow';
   if (/♪|おいしい|気持ちいい|うれしい|ぴったり|かわいい|いいねえ|きれい|ありがとう/.test(text)) return 'happy';
-  if (/^……|眠|うとうと|落ち着く|あたたか|しみわたる|すー/.test(text)) return 'calm';
+  if (/^……|落ち着く|あたたか|しみわたる|すー/.test(text)) return 'calm';
   return 'think';
 }
 /** Paint the dialog portrait: a painted face, the NPC's sprite head, an item, or nothing. */
@@ -94,9 +148,9 @@ function paintFace(cv, name, text, opts, mood) {
   g.imageSmoothingEnabled = false;
   g.clearRect(0, 0, 64, 64);
   const blit = (n) => { const [sx, sy, w, h] = SPR_ATLAS[n]; g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64); };
-  if (opts && opts.item) {
+  if (opts && (opts.item || opts.rec)) {
     g.fillStyle = '#f4ead8'; g.fillRect(0, 0, 64, 64);
-    const [sx, sy, w, h] = SPR_ATLAS[ITEM_ICON[opts.item]];
+    const [sx, sy, w, h] = SPR_ATLAS[opts.rec || ITEM_ICON[opts.item]];
     g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64);
     return true;
   }
@@ -136,7 +190,7 @@ function refreshCast(m) {
     n.w = w; n.h = h;
     const cat = n.spr.startsWith('cat');
     const bw = (cat ? 10 : 14) * hs, bh = 6 * hs;
-    if (!n.wander && !n.clip) blocks.push({ x: n.x - bw / 2, y: n.y - 4 * hs, w: bw, h: bh, npc: n });
+    if (!n.wander && !n.route && !n.clip) blocks.push({ x: n.x - bw / 2, y: n.y - 4 * hs, w: bw, h: bh, npc: n });
     if (n.talk === false) continue;
     const it = { id: 'npc', npc: n, icon: '…', face: 1 };
     n.it = it;
@@ -153,6 +207,13 @@ function placeNpcIt(m, n, hs, extraBlocks) {
   const it = n.it;
   it.hit = { x: n.cx - (n.w / 2) * hs, y: n.cy - n.h * hs, w: n.w * hs, h: (n.h + 4) * hs };
   it.zone = { x: n.cx - 36 * hs, y: n.cy - 24 * hs, w: 72 * hs, h: 54 * hs };
+  // someone behind a counter is talked to from a fixed spot across it
+  if (n.talkAt) {
+    const [tx, ty, face] = n.talkAt;
+    it.spot = { x: tx, y: ty }; it.face = face;
+    it.zone = { x: tx - 40 * hs, y: ty - 16 * hs, w: 80 * hs, h: 30 * hs };
+    return;
+  }
   if (!extraBlocks) { it.spot = { x: n.cx, y: n.cy + 22 * hs }; return; }
   const tmp = { ...m, blocks: m.baseBlocks.concat(extraBlocks) };
   const cands = [[0, 22, 1], [-26, 3, 3], [26, 3, 2], [0, -14, 0]];
@@ -175,6 +236,29 @@ function updateCast(dt) {
       const cat = n.spr.startsWith('cat');
       const pick = audio.playing && !cat && Math.random() < 0.6 ? 'em_note' : cat ? (Math.random() < 0.5 ? 'em_heart' : 'em_dots') : ['em_dots', 'em_q', 'em_excl', 'em_spark'][(Math.random() * 4) | 0];
       n.emote = { s: pick, t: 0, life: 1.8 };
+    }
+    // Kenji walks his beat with a 4-way walk cycle and turns to you when you come close
+    if (n.route) {
+      const near = Math.hypot(G.hero.x - n.cx, G.hero.y - n.cy) < 56 * hs || G.near === n.it || G.pendingAct === n.it || G.mode === 'dialog';
+      n.moving = false;
+      if (n.ri == null) { n.ri = 1; n.rd = 1; }
+      if (near) {
+        const dx = G.hero.x - n.cx, dy = G.hero.y - n.cy;
+        n.face = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd';
+      } else if (n.pause > 0) n.pause -= dt;
+      else {
+        const [tx, ty] = n.route[n.ri], dx = tx - n.cx, dy = ty - n.cy, d = Math.hypot(dx, dy), st = 22 * hs * dt;
+        if (d <= st) {
+          n.cx = tx; n.cy = ty; n.pause = rnd(1.5, 4);
+          if (n.ri + n.rd >= n.route.length || n.ri + n.rd < 0) n.rd = -n.rd;
+          n.ri += n.rd;
+        } else {
+          n.cx += (dx / d) * st; n.cy += (dy / d) * st; n.moving = true;
+          n.face = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd';
+        }
+      }
+      n.spr = `kj_${n.face || 'd'}${n.moving ? Math.floor(G.t * 7) % 4 : 0}`;
+      if (n.it) placeNpcIt(m, n, hs);
     }
     // the stray tabby strolls along the shop fronts and stops for you
     if (n.wander) {
@@ -201,7 +285,8 @@ function drawNpc(n) {
   if (!n.clip) pixelShadow(fx, fy, cat ? Math.min(n.w - 6, 16) : Math.min(n.w - 8, 14));
   let rows = null;
   if (n.clip) rows = wsy(n.clip) - (fy - SPR_ATLAS[n.spr][5]);
-  if (n.moving) {
+  if (n.route) drawSprAt(n.spr, fx, fy, false, rows);
+  else if (n.moving) {
     drawSprAt(n.spr, fx, fy - ((G.t * 7) % 2 < 1 ? 1 : 0), flip, rows);
   } else if (!cat || n.spr === 'cat_sleep') {
     // breathing: the upper body rises by one pixel now and then
@@ -295,7 +380,7 @@ function drawTwinkles() {
 /** The three street cars of the asset pack (sedan, hatchback, taxi), facing both ways. */
 function buildCarTypes(m) {
   const Zm = m.vimg.width / m.w;
-  m.carTypes = ['car_sedan', 'car_hatch', 'car_taxi'].map((n) => {
+  m.carTypes = ['car_sedan', 'car_hatch', 'car_taxi', 'car_kei'].map((n) => {
     const [, , w, h, , ay] = SPR_ATLAS[n];
     const lampY = Math.round(h * 0.6);
     return {
@@ -307,11 +392,11 @@ function buildCarTypes(m) {
 }
 
 // ================================================================ bag (items panel)
-const BAG = { el: null, grid: null, info: null };
+const BAG = { el: null, grid: null, info: null, tab: 'items' };
 function initBagUi() {
   const el = document.createElement('div');
   el.id = 'bag'; el.className = 'ui'; el.hidden = true;
-  el.innerHTML = '<h2>もちもの <small></small></h2><div class="grid"></div><p class="info">アイテムを選ぶと説明が出ます</p><button class="close">とじる</button>';
+  el.innerHTML = '<div class="tabs"><button data-t="items">もちもの</button><button data-t="recs">レコード</button><small></small></div><div class="grid"></div><p class="info"></p><button class="close">とじる</button>';
   document.getElementById('frame').appendChild(el);
   BAG.el = el; BAG.grid = el.querySelector('.grid'); BAG.info = el.querySelector('.info');
   // the asset pack's neon window as the panel frame (skipped where canvases can't be exported, e.g. file://)
@@ -322,33 +407,37 @@ function initBagUi() {
     el.style.setProperty('--neon', `url(${c.toDataURL()})`);
     el.classList.add('neon');
   } catch (e) { /* keep the plain window look */ }
-  for (const id of ITEM_ORDER) {
-    const b = document.createElement('button');
-    b.dataset.id = id;
-    const c = mk(32, 32); b.appendChild(c);
-    b.addEventListener('click', (e) => { e.stopPropagation(); selectBag(id); });
-    BAG.grid.appendChild(b);
-  }
+  for (const t of el.querySelectorAll('.tabs button')) t.addEventListener('click', (e) => { e.stopPropagation(); audio.click(); BAG.tab = t.dataset.t; paintBag(); });
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   el.querySelector('.close').addEventListener('click', (e) => { e.stopPropagation(); toggleBag(false); });
 }
+const bagList = () => (BAG.tab === 'recs' ? REC_ORDER : ITEM_ORDER);
+const bagHas = (id) => (BAG.tab === 'recs' ? hasRec(id) : hasItem(id));
 function selectBag(id) {
   audio.click();
   for (const b of BAG.grid.children) b.classList.toggle('sel', b.dataset.id === id);
-  BAG.info.textContent = hasItem(id) ? `${ITEMS[id].name} ― ${ITEMS[id].desc}` : '？？？ ― まだ見つけていない';
+  const d = BAG.tab === 'recs' ? RECORDS[id] : ITEMS[id];
+  BAG.info.textContent = bagHas(id) ? `${d.name} ― ${d.desc}` : '？？？ ― まだ見つけていない';
 }
 function paintBag() {
-  for (const b of BAG.grid.children) {
-    const id = b.dataset.id, c = b.firstChild, g = c.getContext('2d');
-    g.clearRect(0, 0, 32, 32);
-    const [sx, sy, w, h] = SPR_ATLAS[ITEM_ICON[id]];
+  const list = bagList();
+  BAG.grid.innerHTML = '';
+  BAG.grid.classList.toggle('recs', BAG.tab === 'recs');
+  for (const id of list) {
+    const b = document.createElement('button');
+    b.dataset.id = id;
+    const c = mk(32, 32), g = c.getContext('2d');
+    const [sx, sy, w, h] = SPR_ATLAS[BAG.tab === 'recs' ? id : ITEM_ICON[id]];
     g.drawImage(sprImg, sx, sy, w, h, 0, 0, 32, 32);
-    if (!hasItem(id)) { g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2a1c52'; g.fillRect(0, 0, 32, 32); g.globalCompositeOperation = 'source-over'; }
-    b.classList.toggle('have', hasItem(id));
-    b.classList.remove('sel');
+    if (!bagHas(id)) { g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2a1c52'; g.fillRect(0, 0, 32, 32); }
+    b.appendChild(c);
+    b.classList.toggle('have', bagHas(id));
+    b.addEventListener('click', (e) => { e.stopPropagation(); selectBag(id); });
+    BAG.grid.appendChild(b);
   }
-  BAG.el.querySelector('h2 small').textContent = `${bag.size} / ${ITEM_ORDER.length}`;
-  BAG.info.textContent = 'アイテムを選ぶと説明が出ます';
+  for (const t of BAG.el.querySelectorAll('.tabs button')) t.classList.toggle('on', t.dataset.t === BAG.tab);
+  BAG.el.querySelector('.tabs small').textContent = `${list.filter(bagHas).length} / ${list.length}`;
+  BAG.info.textContent = BAG.tab === 'recs' ? '街で見つけたレコード。選ぶと説明が出ます' : 'アイテムを選ぶと説明が出ます';
 }
 function toggleBag(force) {
   const open = force ?? BAG.el.hidden;
@@ -366,7 +455,7 @@ function toggleBag(force) {
 }
 function updateBagBtn() {
   const b = document.querySelector('#hud button[data-a="bag"]');
-  if (b) b.dataset.n = bag.size;
+  if (b) b.dataset.n = bag.size + recs.size;
 }
 
 // ================================================================ talk
@@ -461,6 +550,66 @@ const NPC_TALK = {
       await getItem('cassette');
     } else await say(['「ラジカセで聴くと、もっといいよ」'], null, n.name);
   },
+  // ---- asset pack v3 / v4 cast
+  async kenji(n) {
+    await withPose({ spr: 'hp_talk' }, () => say([bySky('「お、また会ったな。こんな雨の夜に散歩とか、物好きだよな。……俺もだけど」', '「よう。今夜は星が出てるな。歩くにはちょうどいい」', '「昼の海もいいよな。夜とはぜんぜん違う顔してる」')], null, n.name));
+    if (!hasItem('startape')) {
+      await say(['「そうだ、これ。夜の散歩用に編集したテープ」', '「B面の3曲目、海沿いで聴くとやばいから」'], null, n.name);
+      await getItem('startape');
+      await say(['[blush]……えへへ、ありがと。大事に聴くね。']);
+    } else {
+      const c = await say(['「東のほうのラーメン屋、まだ開いてるぜ。その先のゲーセンもな」'], ['いっしょに歩く？', 'またね'], n.name);
+      if (c === 0) await say(['「いや、俺はもうちょい海見てるわ。……気をつけてな」'], null, n.name);
+    }
+  },
+  async mina(n) {
+    await withPose({ spr: 'hp_wave' }, () => say([bySky('「あ、こんばんは。……傘、忘れちゃって。雨宿り中」', '「こんばんは！ 洗濯物が乾くの待ってるの。宿題しながら」', '「こんにちは！ 放課後はだいたいこの辺にいるよ」')], null, n.name));
+    await say(['「ゲームセンターのガチャ、カセットのキーホルダーが出るんだって。かわいいよね」'], null, n.name);
+  },
+  async taisho(n) {
+    await say([bySky('「らっしゃい！ 雨の日のラーメンは格別だよ」', '「らっしゃい！ 今夜もスープの出来は上々だ」', '「昼は仕込みでね。夜にまたおいで」')], null, n.name);
+    if (hasItem('ramen')) await say(['「どうだった、うちの一杯は。……また来なよ」'], null, n.name);
+    else await say(['「のれんの奥のカウンターで食べていきな。屋台のころからの味だ」'], null, n.name);
+  },
+  async bather(n) {
+    await say([G.map.id === 'east' ? '「なんだ、今日は定休日かあ。……となり町の湯まで歩くか」' : '「ふう……湯上がりは、夜風が気持ちいいねえ」'], null, n.name);
+    if (G.map.id !== 'east') await say(['「お嬢ちゃん、上がったらコーヒー牛乳だよ。腰に手をあてて、ぐいっとね」'], null, n.name);
+  },
+  async yankee(n) {
+    await say(['「……なんだよ。今、自己ベスト更新中なんだ」'], null, n.name);
+    await say(['「……左のレバー、ちょっとクセあるから。押しこみぎみで回すといいぜ」', '（意外と、やさしい）'], null, n.name);
+  },
+  async clerk(n) {
+    await say(['「いらっしゃいませー。24時間、年中無休でーす」'], null, n.name);
+    if (!hasItem('tote')) {
+      await say(['「あ、いまキャンペーン中で。くじ、1回どうぞ」', '……ガラガラ。「あ、当たりです！ トートバッグ！」'], null, n.name);
+      await getItem('tote');
+    } else await say(['「夜中の肉まん、売れるんですよねえ」'], null, n.name);
+  },
+  async obaa(n) {
+    const c = await say([bySky('「いらっしゃい。雨の夜は、あったまっていきな」', '「いらっしゃい。星のきれいな夜は、お湯もおいしいよ」', '「いらっしゃい。昼風呂はぜいたくだねえ」')], ['お風呂のこと', '洗面器を借りる', 'むかし話を聞く', 'やめる'], n.name);
+    if (c === 0) await say(['「奥の浴室だよ。富士山のペンキ絵、見ていきな」', '「上がったら、冷蔵庫のコーヒー牛乳。これがうちの名物さね」'], null, n.name);
+    else if (c === 1) {
+      if (hasItem('basin')) await say(['「それはもうあんたのだよ。大事にしな」'], null, n.name);
+      else { await say(['「ほれ、持っていき。古いのだけど、いい音がするよ」'], null, n.name); audio.click(); await getItem('basin'); }
+    } else if (c === 2) await say(['「この湯はね、あたしの若いころからここにあるんだ」', '「あのころは、銭湯帰りにラジオを聴きながら歩くのがはやっててね。CITY FMも、そのころからさ」'], null, n.name);
+  },
+  async radio(n) {
+    await say(['「……こちらCITY FM屋上、受信感度良好。……あ、どうも」', '「このアンテナ、局の中継用でね。夜中はよく遠くの電波が入るんだ」'], null, n.name);
+    if (!hasItem('walkie')) {
+      await say(['「予備のトランシーバー、持ってく？ 街のどこかで誰かとつながるかもよ」'], null, n.name);
+      await getItem('walkie');
+    } else await say(['「ザザッ……今夜は湾岸の船の無線がよく聞こえる」'], null, n.name);
+  },
+  async kuro(n) {
+    const hs = G.map.hs;
+    n.flip = false;
+    const pose = { spr: 'hp_pet', x: n.cx - 22 * hs, y: n.cy + 1 * hs, npc: n };
+    await withPose(pose, async () => {
+      await say(['屋上の主、黒ねこのクロ。ラジカセの横がお気に入りらしい。', hasItem('treats') ? 'おやつの匂いに、しっぽがぴんと立った！' : '……ごろごろ。のどを鳴らしている。']);
+    });
+    n.emote = { s: 'em_heart', t: 0, life: 2.2 };
+  },
 };
 async function talkNpc(it) {
   const n = it.npc, fn = NPC_TALK[n.talk || n.id];
@@ -505,7 +654,7 @@ function initCast(img) {
   // music notes from the pack replace the procedural ones
   NOTE_SPRITES.length = 0;
   for (let i = 0; i < 4; i++) NOTE_SPRITES.push(sprCanvas(`fx_note${i}`));
-  buildCarTypes(MAPS.town);
+  for (const m of Object.values(MAPS)) if (m.lanes) buildCarTypes(m);
   initBagUi();
   giveItem('phones');
   updateBagBtn();

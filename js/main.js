@@ -280,7 +280,7 @@ const Dlg = {
     if (!this.pages.length) { this.close(-1); return; }
     this.full = this.pages.shift();
     // optional hero mood tag: "[wow]そうなの！"
-    const mt = /^\[(happy|wow|calm|think)\]/.exec(this.full);
+    const mt = /^\[(happy|wow|calm|think|smug|sleepy|sparkle|blush)\]/.exec(this.full);
     if (mt) this.full = this.full.slice(mt[0].length);
     this.el.classList.toggle('hasface', paintFace(this.faceEl, this.name, this.full, this.opts, mt && mt[1]));
     this.i = 0; this.acc = 0; this.cnt = 0; this.typing = true; this.shown = false;
@@ -481,6 +481,11 @@ const ACTIONS = {
   },
   async fm() { await enterShop('studio', ['CITY FM 80.5 ― ON AIR', 'ガラス越しに、深夜番組のDJブースが見える。', '入口のドアが少しだけ開いている……']); },
   async bench(it) {
+    if (!G.map.outdoor || G.map.id === 'sento') {
+      const c = await say(['湯上がりの長いす。木の座面がひんやりして気持ちいい。'], ['ひと休みする', 'やめる']);
+      if (c === 0) { it.view = false; enterChill(it); }
+      return;
+    }
     const c = await say([bySky('海沿いのベンチ。濡れていない側を見つけた。', '海沿いのベンチ。夜風が気持ちいい。', '海沿いのベンチ。日なたがぽかぽかしている。')], ['すわって海をながめる', 'やめる']);
     if (c === 0) enterChill(it);
   },
@@ -489,7 +494,7 @@ const ACTIONS = {
   // ---- shops (shared)
   async exit() {
     const c = await say([bySky('入口のドア。外はまだ雨が降っている。', '入口のドア。外はしずかな夜だ。', '入口のドア。外はまだ明るい。')], ['外に出る', 'もう少しいる']);
-    if (c === 0) { const t = G.map.triggers[0]; goTo('town', t.spawn, 0); }
+    if (c === 0) { const t = G.map.triggers[0]; goTo(t.to, t.spawn, t.face ?? 0); }
   },
   // ---- RECORDS
   async recCounter() {
@@ -526,6 +531,7 @@ const ACTIONS = {
     await withPose({ spr: 'hp_record' }, async () => {
       await say(finds[G.binI]);
       if (G.binI === 0 && !hasItem('album')) await getItem('album');
+      else await getRecord(nextBinRecord());
     });
   },
   async recWall() {
@@ -571,18 +577,19 @@ const ACTIONS = {
   },
   // ---- CAFE
   async master() {
-    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'アイスコーヒー', 'クリームソーダ', 'ナポリタン', 'やめる'], 'マスター');
+    const c = await say([bySky('「いらっしゃい。雨、まだ降ってるかい」', '「いらっしゃい。今夜は星がきれいだろう」', '「いらっしゃい。いい天気だね」')], ['いつものブレンド', 'アイスコーヒー', 'クリームソーダ', 'ナポリタン', 'ホットケーキ', 'やめる'], 'マスター');
     const lines = [
       [bySky('「いつものブレンドね。雨の日はこれに限るよ」', '「いつものブレンドね。夜ふかしにはこれだよ」', '「いつものブレンドね。午後はこれに限るよ」'), 'あたたかい。体の芯まで、ゆっくりしみわたる……'],
       ['「水出しのアイスコーヒー。ひと晩かけて落としてるんだ」', '氷がからん、と鳴った。'],
       ['「深夜のクリームソーダ、いいねえ」', 'グラスの中で、小さな泡がのぼっていく。'],
       ['「ちょっと待ってな」', 'ケチャップの甘い香り。喫茶店のナポリタンは、なぜこんなにおいしいんだろう。'],
+      ['「うちのは厚焼きだよ。焦がさないのがコツでね」', 'バターがじゅわっととけて、メープルが端からこぼれていく。'],
     ];
-    const item = [null, 'icedcoffee', 'creamsoda', null][c];
-    if (c >= 0 && c < 4) {
+    const item = [null, 'icedcoffee', 'creamsoda', 'napolitan', 'hotcake'][c];
+    if (c >= 0 && c < 5) {
       audio.select();
       await withPose(c < 3 ? { spr: 'hp_drink' } : null, async () => {
-        await say(lines[c], null, c === 0 || c === 3 ? 'マスター' : '');
+        await say(lines[c], null, c === 0 || c >= 3 ? 'マスター' : '');
         if (item) await getItem(item);
       });
     }
@@ -629,6 +636,195 @@ const ACTIONS = {
   async apt() {
     const c = await say(['アパートの玄関。'], ['部屋にもどる', 'やめる']);
     if (c === 0) goTo('home', MAPS.town.triggers[0].spawn, 1);
+  },
+  async busstop(it) {
+    const c = await say(['バス停。時刻表の最終便は、とっくに出てしまった。', bySky('屋根の下だけ、雨の音がやわらかい。', 'ベンチに、誰かの忘れた缶コーヒー。', 'のんびりした午後の時刻表。')], ['ベンチにすわる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async seaview(it) {
+    const c = await say(['防波堤の階段。下りると、すぐそこが海だ。', bySky('雨粒が、黒い海に小さな輪を描いている。', '波の音と、遠くの船の灯り。', '水面がきらきら光っている。')], ['腰かけて海をながめる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async scope(it) {
+    audio.click();
+    const roof = G.map.id === 'rooftop';
+    await withPose({ spr: 'hp_scope' }, () => say(roof
+      ? ['100円双眼鏡。レンズの向こうに、湾岸の吊り橋が光っている。', bySky('雨の向こうで、橋のライトがにじんで星みたいだ。', '橋の上を、トラックのライトがゆっくり流れていく。', '昼の橋は、思っていたより白い。'), '……街のどこかで、今もCITY FMが流れているんだろうか。']
+      : ['桟橋の双眼鏡。100円を入れると、カシャッと視界がひらけた。', bySky('雨の海に、ブイの赤いランプが点滅している。', '沖の貨物船。甲板の灯りまで見える。', 'カモメが、ブイの上で昼寝している。'), '[sparkle]すごい……夜の港って、こんなにきらきらしてるんだ。']));
+    await getRecord(it.rec);
+  },
+  // ---- bayside
+  async laundry() {
+    const c = await say(['COIN LAUNDRY 24h。乾燥機がごうんごうんと回っている。'], ['ちょっと休んでいく', 'やめる']);
+    if (c === 0) await say(['丸い窓の中で、誰かのタオルがぐるぐる回る。', '[sleepy]ふあ……見てると、眠くなってくる。']);
+  },
+  async video() {
+    await say(['VIDEO RENTAL。「新作 1泊2日」の札。', '棚には、海とネオンのパッケージばかり。「サマー・ナイト・クルーズ」「湾岸ランナー」……', '（ビデオデッキ、うちにあったっけ）']);
+  },
+  async fountain() {
+    audio.click();
+    await say(['小さな噴水。底に、硬貨が何枚か沈んでいる。', hasItem('coin') ? 'ゲームセンターのメダルを1枚投げてみた。……ちゃぽん。何をお願いしよう。' : '水音が、夜の公園にやさしく響いている。']);
+  },
+  async kioskBay() {
+    if (hasItem('radio')) { await say(['角のたばこ屋さん。おばあさんが、ラジオに合わせて小さく歌っている。']); return; }
+    const c = await say(['角のたばこ屋さん。窓口に、小さなポケットラジオが並んでいる。', '「CITY FM、よく入るよ。ひとついかが？」'], ['買う', 'やめておく'], 'たばこ屋さん');
+    if (c === 0) { audio.gakon(); await getItem('radio'); }
+  },
+  // ---- harbor lights (east)
+  async sentoClosed() {
+    await say(['銭湯「ゆ」。のれんは出ているのに、引き戸に札がかかっている。', '「本日定休日」', '……東のゲームセンターのとなりにも、銭湯があったはず。']);
+  },
+  async jazz() {
+    audio.drumFill();
+    await say(['JAZZ LIVE HOUSE。地下へ下りる階段から、ウッドベースの音がもれてくる。', hasItem('ticket') ? 'もらったチケットは「湾岸ホール」のだった。……ここじゃないみたい。' : '「本日のセッション ― ミッドナイト・トリオ」']);
+  },
+  async ramen(it) {
+    const c = await say([bySky('赤ちょうちんのラーメン屋。雨の中、湯気がもくもく上がっている。', '赤ちょうちんのラーメン屋。しょうゆの香りが夜風にのってくる。', 'ラーメン屋。昼の部は、仕込みの合間にやっているらしい。')], ['ラーメンを食べる', 'やめる']);
+    if (c !== 0) return;
+    audio.select();
+    await withPose({ spr: 'hp_ramen' }, async () => {
+      await say(['「へい、おまち！」', 'ずるずる……。深夜のラーメンは、どうしてこんなにしみるんだろう。'], null, '大将');
+      await getItem('ramen');
+    });
+    await getRecord(it.rec);
+  },
+  async kioskEast() {
+    await say(['駅前の売店。スポーツ新聞と、色とりどりのお菓子。', '「湾岸花火大会、今年は中止」の見出し。……ちょっと残念。']);
+  },
+  // ---- neon arcade
+  async gamecenter() { await enterShop('gamecenter', ['GAME CENTER ― AMUSEMENT', bySky('雨の音をかき消すくらい、にぎやかな電子音。', 'ネオンの奥から、にぎやかな電子音。', '昼間なのに、中は夜みたいに暗い。')]); },
+  async sento() { await enterShop('sento', ['銭湯「湯」。のれんの向こうから、あたたかい湯気。', bySky('雨の夜の銭湯なんて、最高かもしれない。', '湯上がりの夜風、きっと気持ちいい。', '昼風呂って、ちょっとぜいたく。')]); },
+  async konbini() {
+    const c = await say(['24時間営業のコンビニ。白い蛍光灯がまぶしい。'], ['あったかいコーンスープ', 'のぞくだけ']);
+    if (c === 0) { audio.gakon(); await getItem('cornsoup'); }
+  },
+  async gacha() {
+    audio.gakon();
+    await say(['ガチャガチャ。ハンドルを回すと、ガリガリ……コロン。']);
+    if (!hasItem('capsule')) await getItem('capsule');
+    else await say(['……同じキーホルダーが出た。']);
+  },
+  async kiddie() {
+    audio.arp([60, 64, 67, 72], 0.12);
+    await say(['100円で動く乗り物。', 'ピロピロ〜♪ 誰も乗っていないのに、メロディだけ流れはじめた。']);
+  },
+  async ramenPrep() {
+    await say(['ラーメン屋の引き戸に「仕込み中」の札。', 'スープを煮こむいい匂いだけがする。……東の通りのお店なら、まだ開いてるかも。']);
+  },
+  // ---- game center
+  async arcadeGame(it) {
+    audio.arp([72, 76, 79, 84, 79, 84, 88], 0.06);
+    await withPose({ spr: 'hp_arcade' }, async () => {
+      await say(['100円を入れて、スタートボタン。', 'ピコピコ……ドドドド……！']);
+      if (!G.hiScore) {
+        G.hiScore = true;
+        audio.arp([84, 88, 91, 96], 0.09);
+        await say(['[sparkle]やった、ハイスコア！ 名前を入れてください……「M・I・D」。']);
+      } else await say(['……ゲームオーバー。さっきの記録は、まだ1位のまま。']);
+    });
+    await getRecord(it.rec);
+  },
+  async claw() {
+    audio.click();
+    const c = await say(['クレーンゲーム。アヒルのぬいぐるみが山になっている。'], ['やってみる', 'やめる']);
+    if (c !== 0) return;
+    if (hasItem('duck')) { await say(['……アームがつるっとすべった。今日の運はもう使いきったみたい。']); return; }
+    await say(['ウィーン……ガシッ。……ぽろっ。', 'もう1回。……ぽろっ。', 'もう1回！ ……ガコン！']);
+    await getItem('duck');
+  },
+  async exchange() {
+    audio.gakon();
+    await say(['両替機。「両替」の文字が、黄色く光っている。']);
+    if (!hasItem('coin')) await getItem('coin');
+    else await say(['じゃらじゃら。……メダル、もう十分あるかも。']);
+  },
+  async prize() {
+    await say(['景品カウンター。ぬいぐるみとおもちゃのショーケース。', '「メダル500枚でラジカセと交換」……道のりは長い。']);
+  },
+  async racing() {
+    audio.drumFill();
+    await say(['ドライブゲームの筐体。', '画面の中は、夜の湾岸線。ネオンの街を、オレンジの街灯が流れていく。']);
+  },
+  // ---- sento
+  async bath(it) {
+    const c = await say(['浴室のガラス戸。湯気でくもって、ペンキ絵の富士山がぼんやり見える。'], ['お風呂に入る', 'やめる']);
+    if (c !== 0) return;
+    G.mode = 'transition';
+    $('#fade').classList.add('on');
+    audio.duck(0.3, 0.8);
+    await wait(1600);
+    audio.duck(0.9, 1.2);
+    $('#fade').classList.remove('on');
+    await wait(500);
+    G.mode = 'play';
+    G.bathed = true;
+    await say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']);
+    await getRecord(it.rec);
+  },
+  async milk() {
+    const c = await say(['ガラス扉の冷蔵庫。コーヒー牛乳、フルーツ牛乳、いちご牛乳。'], ['コーヒー牛乳を飲む', 'やめる']);
+    if (c !== 0) return;
+    audio.gakon();
+    await withPose({ spr: 'hp_bottle' }, async () => {
+      await say(['腰に手をあてて……ぐびっ、ぐびっ……', G.bathed ? '[sparkle]ぷはーっ！ 湯上がりの1本、最高！' : 'ぷはーっ。……お風呂の前だけど、がまんできなかった。']);
+      await getItem('coffeemilk');
+    });
+  },
+  async massage(it) {
+    const c = await say(['年季の入ったマッサージチェア。「10分 100円」'], ['すわってみる', 'やめる']);
+    if (c === 0) { it.view = false; audio.drumFill(); enterChill(it); }
+  },
+  async lockers() {
+    audio.click();
+    await say(['木の下駄箱とロッカー。番号の札が、ずらっと並んでいる。']);
+    if (!hasItem('lockerkey')) {
+      await say(['「15番、カギが壊れちゃってね。記念に持っていきな」'], null, 'おばあちゃん');
+      await getItem('lockerkey');
+    }
+  },
+  async scale() {
+    audio.click();
+    await say(['昔ながらの体重計。針がゆっくりゆれて……', '[blush]……見なかったことにしよう。']);
+  },
+  async dryer() {
+    await say(['ボンネット型のドライヤーと、鏡台。', '「3分 20円」。……髪、まだぬれてないや。']);
+  },
+  // ---- CITY FM rooftop
+  async roofStairs() {
+    if (!hasItem('pass')) {
+      await say(['非常階段の案内板。「屋上 ― 関係者以外立入禁止」', '……ゲストパスがあれば、上がれるかもしれない。']);
+      return;
+    }
+    const c = await say(['非常階段の案内板。「屋上 ― 関係者以外立入禁止」', 'ゲストパスを見せれば、きっと大丈夫。'], ['屋上へ上がる', 'やめる']);
+    if (c === 0) goTo('rooftop', MAPS.rooftop.start, 3);
+  },
+  async roofDoor() {
+    const c = await say(['非常階段のドア。下りれば、スタジオにもどれる。'], ['スタジオにもどる', 'もう少しいる']);
+    if (c === 0) goTo('studio', MAPS.studio.baseInteract.find((i) => i.id === 'roofStairs').spot, 1);
+  },
+  async roofGate(it) {
+    const c = await say(['金網の扉。カギはかかっていない。'], ['くぐる', 'やめる']);
+    if (c === 0) goTo(G.map.id, it.to, it.toFace);
+  },
+  async boombox() {
+    const ok = await chooseSong(['ローテーブルの上のラジカセ。カセットが1本、入ったままになっている。', 'どの曲をかけよう？']);
+    if (ok) await say([bySky('雨の屋上に、ラジカセの音が小さく響く。', '星空の下で聴くシティポップ。贅沢すぎる。', '昼下がりの屋上。洗濯物がゆれている。')]);
+  },
+  async deckchair(it) {
+    const c = await say(['しましまのデッキチェア。誰かの秘密基地みたいだ。'], ['ねころがる', 'やめる']);
+    if (c === 0) enterChill(it);
+  },
+  async bbq() {
+    await say(['バーベキューグリル。網に、焦げたマシュマロがひとつ残っている。', '（局の人たち、ここでパーティーしてるのかな）']);
+  },
+  async cooler() {
+    audio.click();
+    await say(['赤いクーラーボックス。', 'ラムネが2本、氷水の中で冷えている。……誰かのだから、さわらないでおこう。']);
+  },
+  async tower(it) {
+    audio.ring();
+    await say(['CITY FM 80.5 の送信アンテナ。', '赤いランプが、ゆっくり点滅している。', 'この鉄塔から、街じゅうのラジオに音楽が届いているんだ。']);
+    await getRecord(it.rec);
   },
 };
 
@@ -1095,10 +1291,44 @@ function updateNear(dt) {
 
 function updateTriggers() {
   const m = G.map, h = G.hero;
+  // the outdoor strips join at their left / right edges
+  if (m.edges && G.mode === 'play') {
+    const ex = 18 * S;
+    const side = h.x < ex ? 'left' : h.x > m.w - ex ? 'right' : null;
+    if (side && m.edges[side]) { crossSeam(m, side); return; }
+  }
   let hit = null;
   for (const tr of m.triggers) if (inRect(tr.rect, h.x, h.y)) hit = tr;
   if (!hit) { G.armed = true; return; }
   if (G.armed && G.mode === 'play') goTo(hit.to, hit.spawn, hit.face);
+}
+
+/** Carry the hero's height over a seam: piecewise-linear between the strips' matching row lines. */
+function seamY(y, from, to) {
+  if (y <= from[0]) return to[0] + (y - from[0]);
+  for (let i = 1; i < from.length; i++) {
+    if (y <= from[i]) { const k = (y - from[i - 1]) / Math.max(1, from[i] - from[i - 1]); return to[i - 1] + k * (to[i] - to[i - 1]); }
+  }
+  return to[to.length - 1];
+}
+/** The nearest walkable spot to (x, y), scanning up / down first and then inward. */
+function freeSpotNear(m, x, y, inward) {
+  const st = 3 * (m.heroH / 52);
+  for (let r = 0; r < 160; r++) {
+    for (const dy of r ? [r * st, -r * st] : [0]) {
+      for (let k = 0; k < 4; k++) {
+        const px = x + inward * k * 8 * st, py = y + dy;
+        if (py > 0 && py < m.h && !collides(m, px, py)) return { x: px, y: py };
+      }
+    }
+  }
+  return { x, y };
+}
+function crossSeam(m, side) {
+  const to = MAPS[m.edges[side]], h = G.hero;
+  const y = seamY(h.y, m.rows, to.rows);
+  const x = side === 'left' ? to.w - 34 * S : 34 * S;
+  goTo(to.id, freeSpotNear(to, x, y, side === 'left' ? -1 : 1), side === 'left' ? 2 : 3);
 }
 
 function updateCamera(dt, snap) {
@@ -1108,7 +1338,7 @@ function updateCamera(dt, snap) {
   // let the map slide out from under the cassette HUD at the top edge
   let minY = -hudPad / Z;
   const maxY = m.h + (36 * VPC) / Z;
-  if (G.chill) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
+  if (G.chill && G.chill.it.view !== false) { ty = G.chill.seat.y - vh * 0.3; minY = -vh * 0.45; }
   tx = m.w <= vw ? m.w / 2 : clamp(tx, vw / 2, m.w - vw / 2);
   ty = maxY - minY <= vh ? (minY + maxY) / 2 : clamp(ty, minY + vh / 2, maxY - vh / 2);
   const k = snap ? 1 : 1 - Math.exp(-dt * (G.chill ? 1.4 : 6));
@@ -1637,8 +1867,9 @@ function drawPost() {
   // interact bubble above head (talking to someone: the bubble sits over them instead)
   if (G.near && G.mode === 'play' && !G.near.npc) {
     const h = G.hero;
-    const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm'];
-    const bmp = DOORS.includes(G.near.id) ? 'bb_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl';
+    const DOORS = ['exit', 'door', 'apt', 'records', 'cafe', 'diner', 'fm', 'roofDoor', 'roofGate'];
+    const PLACE = { gamecenter: 'bb_arcade', arcadeGame: 'bb_arcade', sento: 'bb_sento', bath: 'bb_sento', ramen: 'bb_ramen', ramenPrep: 'bb_ramen', roofStairs: 'bb_tower', tower: 'bb_tower' };
+    const bmp = PLACE[G.near.id] || (DOORS.includes(G.near.id) ? 'bb_door' : G.near.icon === '♪' ? 'em_note' : 'em_excl');
     const bc = sprCanvas(bmp), bw = bc.width, bh = bc.height;
     const pop = G.bubbleT < 0.12 ? Math.round((1 - G.bubbleT / 0.12) * 4) : 0;
     const hop = Math.round(Math.abs(Math.sin(t * 6)) * 2);
@@ -1666,6 +1897,21 @@ function drawDebug() {
   }
 }
 
+/** Looping props: steam, ON AIR, level meters, coffee. Glowing ones go on top of the lighting. */
+function drawAnims(lit) {
+  for (const a of G.map.anims || []) {
+    const top = !!(a.glow || a.f[0].startsWith('fx_steam'));
+    if (top !== lit) continue;
+    if (a.music && !audio.playing) continue;
+    const n = a.f[Math.floor(G.t * a.fps) % a.f.length], [, , w, h] = SPR_ATLAS[n];
+    const x = wsx(a.x) - (w >> 1), y = wsy(a.y) - h;
+    if (x > W || y > H || x + w < 0 || y + h < 0) continue;
+    ctx.globalAlpha = (a.a ?? 1) * (lit && !a.glow && G.sky !== 'day' ? 0.75 : 1);
+    ctx.drawImage(sprCanvas(n), x, y);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function render() {
   const m = G.map;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1679,8 +1925,10 @@ function render() {
   if (m.outdoor && camT < 0) drawSky();
   ctx.drawImage(G.sky === 'day' ? m.vimgDay : m.vimg, -camL, -camT);
   drawActors();
+  drawAnims(false);
   renderLights();
   drawReflections();
+  drawAnims(true);
   drawPost();
   if (DEBUG) drawDebug();
   if (window.Dbg && Dbg.on) Dbg.draw();
@@ -1793,8 +2041,8 @@ async function boot() {
   ]);
   maps.forEach((m, i) => {
     m.vimg = imgs[i];
-    // world coordinates stay in the original picture's pixels (1752 x 2336)
-    m.w = 1752; m.h = 2336;
+    // world coordinates stay in the original picture's pixels (1752 x 2336 unless the map says)
+    m.w = m.w || 1752; m.h = m.h || 2336;
     buildForeground(m, imgs[i + n]);
   });
   heroSheet = imgs[2 * n];
