@@ -64,6 +64,12 @@ const fdr = (base, ...rects) => ({ ...fd(base, ...rects), raw: true });   // cut
 const lampD = (x, top, base) => fd(base, [x - 14, top, x + 14, base]);
 const palmD = (x, top, base) => fd(base, [x - 60, top, x + 60, base]);
 
+// ---- objects (see compileObjects in js/core/registry.js): furniture written one piece at a time
+// a bar stool: only its foot stops you, the seat is drawn over anyone behind it
+const stool = (id, cx, top, bottom, w = 48) => ({ id, kind: 'stool', art: [cx - w / 2, top, cx + w / 2, bottom], foot: [cx - 15, bottom - 16, cx + 15, bottom], fg: true });
+// something tall standing on the floor: its foot from `foot` down, the rest drawn over anyone behind it
+const tall = (id, kind, art, footTop, more = {}) => ({ id, kind, art, foot: [art[0], footTop, art[2], art[3]], fg: true, ...more });
+
 // Opening hours: OPEN([['11:00', '27:00']], [3]) = 11:00 to 3:00 a.m., closed on Wednesdays (0 = Sunday).
 // Times past 24:00 run into the next morning. Shops without `hours` never close.
 const OPEN = (spans, closed = []) => ({ spans: spans.map(([a, b]) => [hm(a), hm(b)]), closed });
