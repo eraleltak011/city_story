@@ -40,9 +40,8 @@ const G = {
   cars: [], carT: 2.5,
   rain: [], ripples: [], sparkles: [], splashes: [], notes: [], glass: [],
   noteT: 0,
-  sky: 'rain',
+  sky: 'rain', raining: true, tint: null,   // set from the clock + weather (js/systems/weather.js)
   pose: null, idleT: 0, dust: [], twinkles: [],
   errors: [], errStreak: 0, acting: false,
 };
-try { const v = localStorage.getItem('cityfm.sky'); if (['rain', 'clear', 'day'].includes(v)) G.sky = v; } catch (e) { /* private mode */ }
 

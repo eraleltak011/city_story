@@ -3,8 +3,26 @@
 // =============================================================
 // ================================================================ NPCs
 const skyKey = () => G.sky[0];   // r / c / d
-/** Which characters are around on this map, for the current weather / time. */
-function castFor(m) { return (m.npcs || []).filter((n) => (n.sky || 'rcd').includes(skyKey())); }
+/**
+ * Which characters are around on this map: the map's own people (by
+ * weather / time of day, `sky`), plus the residents whose schedule puts
+ * them here right now.
+ */
+function castFor(m) {
+  const fixed = (m.npcs || []).filter((n) => (n.sky || 'rcd').includes(skyKey()));
+  const res = People.presentOn(m.id).map(({ r, s }) => residentNpc(r, s));
+  return fixed.concat(res);
+}
+/** A resident in a schedule slot, as a cast member. */
+function residentNpc(r, s) {
+  return {
+    id: r.id, name: r.name, resident: r, slot: s, talk: r.talk,
+    spr: s.spr || r.spr, walk: s.route ? s.walk || r.walk : undefined,
+    x: s.x, y: s.y, clip: s.clip, talkAt: s.talkAt, route: s.route, flip: s.flip,
+  };
+}
+/** Same person, same place: keep the live object (position, route progress) instead of resetting it. */
+const castKey = (n) => `${n.id}@${n.slot ? `${n.slot.map}:${n.slot.from}` : 'fixed'}`;
 
 /**
  * Put the map's cast in place: their feet become small blocks, the ones you
@@ -13,16 +31,28 @@ function castFor(m) { return (m.npcs || []).filter((n) => (n.sky || 'rcd').inclu
 function refreshCast(m) {
   if (!m.baseBlocks) { m.baseBlocks = m.blocks; m.baseInteract = m.interact; }
   const hs = m.heroH / 52;
-  m.cast = castFor(m);
+  const live = new Map((m.cast || []).map((n) => [castKey(n), n]));
+  m.cast = castFor(m).map((d) => {
+    const old = live.get(castKey(d));
+    if (old && !old.leaving) return old;
+    const n = { ...d };
+    const [, , w, h] = SPR_ATLAS[n.spr];
+    n.cx = n.x; n.cy = n.y; n.ph = n.ph ?? Math.random() * 6; n.dir = n.dir || 1; n.pause = 0; n.emote = null; n.emoteT = rnd(3, 9);
+    n.w = w; n.h = h;
+    // walkers pick up where the clock says they are, not at the start of their route
+    if (n.route) { const p = routePos(n.route, G.t + (hashStr(n.id) % 97), 22 * hs, 2.75); n.cx = p.x; n.cy = p.y; n.ri = p.ri; n.rd = p.rd; n.pause = p.pause; }
+    return n;
+  });
+  // people walking out through a door stay on screen until they are through it
+  for (const n of live.values()) if (n.leaving && !m.cast.includes(n)) m.cast.push(n);
   const blocks = [], its = [];
   for (const n of m.cast) {
     const [, , w, h] = SPR_ATLAS[n.spr];
-    n.cx = n.x; n.cy = n.y; n.ph = n.ph ?? Math.random() * 6; n.dir = n.dir || 1; n.pause = 0; n.emote = null; n.emoteT = rnd(3, 9);
     n.w = w; n.h = h;
     const cat = n.spr.startsWith('cat');
     // only the feet block, and cats never do: narrow sidewalks stay passable
     const bw = 9 * hs, bh = 3 * hs;
-    if (!cat && !n.wander && !n.route && !n.clip) blocks.push({ x: n.x - bw / 2, y: n.y - 2 * hs, w: bw, h: bh, npc: n });
+    if (!cat && !n.wander && !n.route && !n.clip && !n.leaving && !n.arriving) blocks.push({ x: n.x - bw / 2, y: n.y - 2 * hs, w: bw, h: bh, npc: n });
     if (n.talk === false) continue;
     const it = { id: 'npc', npc: n, icon: '…', face: 1 };
     n.it = it;
@@ -59,7 +89,8 @@ function placeNpcIt(m, n, hs, extraBlocks) {
 function updateCast(dt) {
   const m = G.map, hs = m.hs;
   if (!m.cast) return;
-  for (const n of m.cast) {
+  for (const n of [...m.cast]) {
+    if (n.leaving || n.arriving) { stepPathWalker(m, n, dt); continue; }
     // ambient emotes
     if (n.emote) { n.emote.t += dt; if (n.emote.t > n.emote.life) n.emote = null; }
     n.emoteT -= dt;
@@ -160,5 +191,87 @@ const npcBox = (n) => { const hs = G.map.hs; return [n.cx - (n.w / 2) * hs, n.cy
 
 async function talkNpc(it) {
   const n = it.npc, fn = NPC_TALK[n.talk || n.id];
-  if (fn) await fn(n);
+  // n.mem: what was true before this talk (first meeting, talked today already, a regular)
+  n.mem = People.meet(n.id);
+  Bus.emit('talk', n);
+  G.talkingTo = n;
+  try { if (fn) await fn(n); } finally { G.talkingTo = null; }
+}
+
+// ---------------------------------------------------------------- comings and goings
+/**
+ * Once a second: compare who should be on this map with who is. Someone
+ * whose slot ended walks to a door and leaves; someone whose slot began
+ * comes in through a door and walks to their place.
+ */
+let lifeT = 0;
+Bus.on('tick', (dt) => {
+  lifeT += dt;
+  if (lifeT < 1 || !G.map || G.mode === 'transition') return;
+  lifeT = 0;
+  const m = G.map;
+  if (!m.cast) return;
+  const want = new Set(People.presentOn(m.id).map(({ r, s }) => castKey(residentNpc(r, s))));
+  const have = new Set(m.cast.filter((n) => n.resident && !n.leaving).map(castKey));
+  let changed = false;
+  for (const n of m.cast) {
+    if (!n.resident || n.leaving || want.has(castKey(n))) continue;
+    if (G.talkingTo === n || (G.pose && G.pose.npc === n)) continue;   // not in the middle of a talk
+    startLeaving(m, n);
+    changed = true;
+  }
+  for (const k of want) if (!have.has(k)) changed = true;
+  if (changed) {
+    const before = new Set(m.cast);
+    refreshCast(m);
+    for (const n of m.cast) if (!before.has(n) && n.resident && !n.route) startArriving(m, n);
+  }
+});
+/** The way in / out of a map for someone going to (or coming from) another map. */
+function doorOf(m, otherMap) {
+  const it = m.baseInteract && m.baseInteract.find((i) => i.door === otherMap);
+  if (it) return { x: it.spot.x, y: it.spot.y };
+  const t = m.triggers.find((tr) => tr.to === otherMap) || m.triggers[0];
+  if (t) return { x: t.rect.x + t.rect.w / 2, y: t.rect.y - 6 * m.hs };
+  return { x: m.w / 2, y: m.h - 10 };
+}
+function walkNpcTo(m, n, x, y) {
+  const p = findPath(m, n.cx, n.cy, x, y);
+  n.path = p && p.length ? p : [{ x, y }];
+}
+function startLeaving(m, n) {
+  // behind a counter: they step into the back room, no walking through the counter
+  if (n.clip) { n.leaving = true; n.path = []; return; }
+  const next = People.slotAt(n.resident, Clock.min + 1);
+  const d = doorOf(m, next ? next.map : null);
+  n.leaving = true; n.route = null; n.clip = null; n.talkAt = null;
+  if (n.it) n.it.icon = '…';
+  walkNpcTo(m, n, d.x, d.y);
+}
+function startArriving(m, n) {
+  if (n.clip) return;   // out of the back room: already in place
+  const prev = People.slotAt(n.resident, Clock.min - 30);
+  const d = doorOf(m, prev ? prev.map : null);
+  n.arriving = true;
+  n.home = { x: n.cx, y: n.cy, clip: n.clip };
+  n.clip = null;
+  n.cx = d.x; n.cy = d.y;
+  walkNpcTo(m, n, n.home.x, n.home.y);
+}
+/** People walking in or out along a path (called from updateCast). */
+function stepPathWalker(m, n, dt) {
+  const hs = m.hs, wp = n.path && n.path[0];
+  if (!wp) {
+    if (n.leaving) { m.cast = m.cast.filter((c) => c !== n); refreshCast(m); return; }
+    if (n.arriving) { n.arriving = false; n.clip = n.home.clip; n.cx = n.home.x; n.cy = n.home.y; refreshCast(m); }
+    return;
+  }
+  const dx = wp.x - n.cx, dy = wp.y - n.cy, d = Math.hypot(dx, dy), st = 26 * hs * dt;
+  if (d <= st) { n.cx = wp.x; n.cy = wp.y; n.path.shift(); }
+  else { n.cx += (dx / d) * st; n.cy += (dy / d) * st; }
+  n.moving = true;
+  n.dir = dx < 0 ? -1 : 1;
+  if (!n.walk) n.flip = dx < 0;
+  if (n.walk) n.spr = `${n.walk}_${Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd'}${Math.floor(G.t * 7) % 4}`;
+  if (n.it) placeNpcIt(m, n, hs);
 }

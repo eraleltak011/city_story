@@ -8,8 +8,8 @@ Content.actions({
     audio.arp([72, 76, 79, 84, 79, 84, 88], 0.06);
     await withPose({ spr: 'hp_arcade' }, async () => {
       await say(['100円を入れて、スタートボタン。', 'ピコピコ……ドドドド……！']);
-      if (!G.hiScore) {
-        G.hiScore = true;
+      if (!Flags.has('hiScore')) {
+        Flags.set('hiScore');
         audio.arp([84, 88, 91, 96], 0.09);
         await say(['[sparkle]やった、ハイスコア！ 名前を入れてください……「M・I・D」。']);
       } else await say(['……ゲームオーバー。さっきの記録は、まだ1位のまま。']);

@@ -101,8 +101,8 @@ function animate(dt, sf) {
 function footstep() {
   const m = G.map, h = G.hero;
   audio.step(m.outdoor);
-  if (m.outdoor && G.sky !== 'rain' && G.hero.frame === 1) dustPuff(h.x + (h.face === 2 ? 3 : h.face === 3 ? -3 : 0) * m.hs, h.y + m.hs);
-  if (!m.outdoor || G.sky !== 'rain') return;
+  if (m.outdoor && !G.raining && G.hero.frame === 1) dustPuff(h.x + (h.face === 2 ? 3 : h.face === 3 ? -3 : 0) * m.hs, h.y + m.hs);
+  if (!m.outdoor || !G.raining) return;
   for (let i = 0; i < 5; i++) {
     G.splashes.push({ x: h.x + rnd(-4, 4) * m.hs, y: h.y + rnd(-1, 1) * m.hs, vx: rnd(-28, 28), vy: rnd(-55, -25), t: 0, life: rnd(0.22, 0.38) });
   }
@@ -294,7 +294,7 @@ function updateFx(dt) {
   const m = G.map;
   // rain + ripples
   if (m.outdoor) {
-    if (G.sky === 'rain') for (const d of G.rain) {
+    if (G.raining) for (const d of G.rain) {
       d.y += d.v * dt; d.x -= d.v * 0.22 * dt;
       if (d.y >= d.land) {
         if (G.ripples.length < 70 && (d.near || Math.random() < 0.5)) {
@@ -304,7 +304,7 @@ function updateFx(dt) {
         Object.assign(d, newDrop(false));
       }
     }
-    if (G.sky === 'rain') spawnPuddleRipples(dt);
+    if (G.raining) spawnPuddleRipples(dt);
     // sea glints
     const sea = m.sea;
     const vx0 = camL / Z, vy0 = camT / Z, vx1 = (camL + W) / Z, vy1 = (camT + H) / Z;
@@ -319,7 +319,7 @@ function updateFx(dt) {
         n -= 1;
       }
     }
-  } else if (m.windowGlass && G.sky === 'rain') {
+  } else if (m.windowGlass && G.raining) {
     // window rain on the glass
     const g = m.windowGlass;
     for (const d of G.glass) {
@@ -357,6 +357,8 @@ function updateFx(dt) {
 function update(dt) {
   chaseNpc(dt);
   G.t += dt;
+  if (G.mode === 'play' || G.mode === 'chill') Clock.tick(dt, G.mode === 'chill' ? 6 : 1);
+  Bus.emit('tick', dt);
   audio.sample();
   // bass level + kick transient -> drives neon / speaker / EQ glow
   const raw = audio.bass();

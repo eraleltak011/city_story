@@ -94,52 +94,89 @@ function showCrash() {
   el.querySelector('button').onclick = () => location.reload();
 }
 
+// ---------------------------------------------------------------- where you were
+Save.part('world', {
+  save: () => ({ map: G.map.id, x: Math.round(G.hero.x), y: Math.round(G.hero.y), face: G.hero.face }),
+  load: (d) => { G.resume = d && MAPS[d.map] ? d : null; },
+});
+// keep the save fresh: on every map change (world.js), every 20 s of play, and when the page goes away
+setInterval(() => { if (G.mode === 'play' || G.mode === 'chill') Save.write(); }, 20000);
+addEventListener('pagehide', () => { if (G.started) Save.write(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.started) Save.write(); });
+
 async function startGame() {
   if (G.mode !== 'title') return;
   audio.init();
-  audio.setRain(G.sky === 'rain', 0.05);
+  audio.setRain(G.raining, 0.05);
   audio.setOutdoor(G.map.outdoor, 0.05);
   audio.play(0);
   $('#title').classList.add('hide');
   G.mode = 'play';
+  G.started = true;
   await wait(700);
-  await say(bySky(
-    ['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。'],
-    ['深夜1時。窓の外は、しずかな星空。', '……少しだけ、夜の街を歩こうかな。'],
-    ['午後3時。窓の外は、いい天気。', '……少しだけ、街を歩こうかな。'],
-  ));
+  if (G.continued) {
+    await say([`${Clock.dateLabel()}、${Clock.speakTime()}。`, bySky('雨の音と、ラジオの声。', 'しずかな夜。ラジオの声だけが聞こえる。', '窓の外は、いい天気。', '窓の外は、しとしと雨。'), '……さて、どこへ行こうかな。']);
+  } else {
+    await say(bySky(
+      ['深夜1時。雨の音と、ラジオの声。', '……少しだけ、夜の街を歩こうかな。'],
+      ['深夜1時。窓の外は、しずかな星空。', '……少しだけ、夜の街を歩こうかな。'],
+      ['午後3時。窓の外は、いい天気。', '……少しだけ、街を歩こうかな。'],
+    ));
+  }
+  Save.write();
   toast(IS_PC
     ? '矢印キー / WASD：移動（Shiftではや歩き）\nクリック：そこへ歩く　長押し：カーソルの方へ\nSpace / Enter：しらべる・会話を送る'
     : '左下をドラッグ：移動\nマップをタップ：そこへ歩く\nCHECK：しらべる', 5200);
 }
-$('#title').addEventListener('click', startGame);
+$('#title').addEventListener('click', (e) => {
+  if (e.target.closest('.newgame')) {
+    e.stopPropagation();
+    if (confirm('はじめから遊びますか？\n（いまのセーブデータは消えます）')) { Save.wipe(); location.href = location.pathname; }
+    return;
+  }
+  startGame();
+});
 $('#title').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 async function boot() {
+  G.continued = Save.load();
   const q = new URLSearchParams(location.search).get('map');
-  const startMap = MAPS[q] ? q : 'home';
+  const startMap = MAPS[q] ? q : G.resume ? G.resume.map : 'home';
   let imgs;
   try {
     imgs = await Promise.all([loadImg('assets/hero_px.png'), loadImg('assets/sprites_v2.png'), MapLoader.load(startMap)]);
   } catch (err) {
-    reportError(err, 'boot');
-    const el = $('#loading');
-    el.classList.add('error');
-    el.innerHTML = '<div class="msg">読み込みに失敗しました<br><small>通信状態を確認してください</small></div><button>もう一度</button>';
-    el.querySelector('button').onclick = () => location.reload();
+    bootFailed(err, '通信状態を確認してください');
     return;
   }
   heroSheet = imgs[0];
-  restoreCollections();
   initCast(imgs[1]);
   if (MAPS[startMap].lanes) buildCarTypes(MAPS[startMap]);
   resize();
+  // the look of the town comes from the clock and the weather
+  const L = worldLook();
+  G.sky = L.sky; G.raining = L.raining; G.tint = L.tint;
   setMap(startMap);
   MapLoader.prefetchAround(startMap);
   applySkyUi();
-  const sp = G.map.start;
-  G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0;
+  const sp = G.map.start || G.map.triggers[0].spawn;
+  const r = G.resume && G.resume.map === startMap && !q ? G.resume : null;
+  if (r && !collides(G.map, r.x, r.y)) { G.hero.x = r.x; G.hero.y = r.y; G.hero.face = r.face || 0; }
+  else { G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0; }
+  unstickHero();
   updateCamera(0, true);
+  if (G.continued) {
+    $('#title .start .sp').textContent = 'TAP TO CONTINUE';
+    $('#title .start .pc').textContent = 'CLICK / ENTER TO CONTINUE';
+    const info = document.createElement('div');
+    info.className = 'saveinfo';
+    info.textContent = `${Clock.dateLabel()} ${Clock.timeLabel()} ・ ${G.map.title}`;
+    const nb = document.createElement('button');
+    nb.className = 'newgame';
+    nb.textContent = 'はじめから';
+    $('#title').append(info, nb);
+  }
+  Bus.emit('boot');
   G.mode = 'title';
   $('#loading').classList.add('hide');
   audio.onChange();
@@ -147,10 +184,21 @@ async function boot() {
   // expose for debugging
   // index.html?smoke runs the in-game smoke test (tests/browser/smoke.js)
   if (new URLSearchParams(location.search).has('smoke')) { const t = document.createElement('script'); t.src = 'tests/browser/smoke.js'; document.head.appendChild(t); }
-  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag, MapLoader, reportError };
+  window.__G = G; window.__audio = audio; window.__dbg = { interact, goTo, enterChill, exitChill, MAPS, update, render, setSky, getItem, bag, toggleBag, MapLoader, reportError, Clock, Weather, Save, Flags, applyWorld };
 }
 
 addEventListener('resize', () => resize());
 if (window.visualViewport) visualViewport.addEventListener('resize', () => resize());
 // content files are listed in js/content/manifest.js; the game starts once they are in
-loadContent('').then(boot, (err) => reportError(err, 'content'));
+loadContent('').then(boot).catch((err) => bootFailed(err));
+
+/** Something stopped the game from starting: say so, and offer to try again. */
+function bootFailed(err, hint) {
+  reportError(err, 'boot');
+  const el = $('#loading');
+  el.classList.remove('hide');
+  el.classList.add('error');
+  el.innerHTML = '<div class="msg">読み込みに失敗しました<br><small></small></div><button>もう一度</button>';
+  el.querySelector('small').textContent = hint || String((err && err.message) || err).slice(0, 140);
+  el.querySelector('button').onclick = () => location.reload();
+}

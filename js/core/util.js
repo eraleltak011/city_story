@@ -21,3 +21,17 @@ function hashStr(s) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
+
+/**
+ * A tiny event bus between systems: Bus.on('day', f), Bus.emit('day', n).
+ * Events: tick(dt), mapEnter(map), phase(id), day(n), sleep(), wake(), talk(npc), item(id), record(id).
+ */
+const Bus = {
+  h: {},
+  on(name, f) { (this.h[name] = this.h[name] || []).push(f); },
+  emit(name, ...args) {
+    for (const f of this.h[name] || []) {
+      try { f(...args); } catch (e) { if (typeof reportError === 'function') reportError(e, `bus:${name}`); else console.error(e); }
+    }
+  },
+};

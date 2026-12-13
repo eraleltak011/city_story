@@ -15,7 +15,7 @@ Content.actions({
     $('#fade').classList.remove('on');
     await wait(500);
     G.mode = 'play';
-    G.bathed = true;
+    Flags.markToday('bathed');
     await withPose({ spr: 'hp_towel' }, () => say(['……カコーン。', 'ふう……肩までつかると、夜の街の音がぜんぶ遠くなった。', '[sleepy]ふあ……気持ちよすぎて、ねむくなっちゃう。']));
     await getRecord(it.rec);
   },
@@ -24,7 +24,7 @@ Content.actions({
     if (c !== 0) return;
     audio.gakon();
     await withPose({ spr: 'hp_bottle' }, async () => {
-      await say(['腰に手をあてて……ぐびっ、ぐびっ……', G.bathed ? '[sparkle]ぷはーっ！ 湯上がりの1本、最高！' : 'ぷはーっ。……お風呂の前だけど、がまんできなかった。']);
+      await say(['腰に手をあてて……ぐびっ、ぐびっ……', Flags.today('bathed') ? '[sparkle]ぷはーっ！ 湯上がりの1本、最高！' : 'ぷはーっ。……お風呂の前だけど、がまんできなかった。']);
       await getItem('coffeemilk');
     });
   },

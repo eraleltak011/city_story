@@ -9,6 +9,8 @@
 const ramenShop = Content.map(interior({
   id: 'ramen',
   title: '夜鳴きラーメン ― 深夜3時まで',
+  hours: OPEN([['11:30', '14:30'], ['18:00', '27:00']], [2]),   // lunch and night; Tuesdays off
+  closedText: () => [Clock.dow === 2 ? 'のれんが下がっていない。「火曜定休」の札。' : 'のれんが下がっていない。仕込みの時間みたいだ。'],
   titleDay: 'ラーメン ― 昼の部',
   src: 'assets/map_ramen.jpeg', img: 'assets/map_ramen_px.png', fgImg: 'assets/fg_ramen.png',
   bg: '#0d0b10',
@@ -43,7 +45,6 @@ const ramenShop = Content.map(interior({
 }));
 ramenShop.npcs = [
   // behind the counter: only the part above the counter top is drawn
-  { id: 'taisho', spr: 'tk_ramen', x: 470, y: 1190, clip: 1150, talkAt: [530, 1532, 1], name: '大将' },
 ];
 // ---- asset pack v5 loops
 ramenShop.fg = [];

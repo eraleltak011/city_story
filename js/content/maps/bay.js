@@ -7,8 +7,7 @@
 const bay = Content.map({
   ...STRIP,
   id: 'bay',
-  title: 'BAYSIDE PIER ― AM 1:40',
-  titleDay: 'BAYSIDE PIER ― PM 3:25',
+  title: 'BAYSIDE PIER',   // the toast adds the time of day
   dayWash: seaWash(95, 250),
   src: 'assets/map_bay.jpeg', img: 'assets/map_bay_px.png', fgImg: 'assets/fg_bay.png',
   ambient: [88, 102, 170],
@@ -92,7 +91,6 @@ const bay = Content.map({
 });
 bay.npcs = [
   { id: 'biker', spr: 'tf_biker', x: 1165, y: 400, name: '革ジャンの人', sky: 'c' },
-  { id: 'mina', spr: 'mn_d0', walk: 'mn', x: 1000, y: 935, route: [[1000, 935], [1900, 935]], name: 'ミナ', sky: 'd' },
 ];
 bay.fg = [
   ...[785, 1542, 1939, 2513].map((x) => palmD(x, 140, 335)),

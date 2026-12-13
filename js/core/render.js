@@ -55,7 +55,7 @@ function drawCar(c) {
   c.spr = set[c.vi][c.dir > 0 ? 'right' : 'left'];
   const x = Math.round(c.x * Z) - camL, top = Math.round(c.y * Z) - cs.foot - camT;
   // faint mirror image on the wet asphalt
-  ctx.globalAlpha = G.sky === 'rain' ? 0.18 : 0.08;
+  ctx.globalAlpha = G.raining ? 0.18 : 0.08;
   ctx.setTransform(1, 0, 0, -0.5, x, top + cs.foot + Math.round(cs.foot * 0.5));
   ctx.drawImage(c.spr, 0, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -297,7 +297,7 @@ function drawPost() {
   }
   if (!m.outdoor) drawHomeOverlays();
   // rain running down the window glass
-  if (m.windowGlass && G.sky === 'rain') {
+  if (m.windowGlass && G.raining) {
     ctx.fillStyle = '#b8c8ff';
     ctx.globalAlpha = 0.28;
     const hu = Math.max(1, Math.round(K / 2));
@@ -315,7 +315,7 @@ function drawPost() {
   }
   ctx.globalAlpha = 1;
   // rain (screen space)
-  if (m.outdoor && G.sky === 'rain') {
+  if (m.outdoor && G.raining) {
     const ru = Math.max(1, Math.round(K / 2));
     for (const pass of [0, 1]) {
       ctx.fillStyle = pass ? 'rgba(214,228,255,.55)' : 'rgba(160,180,230,.28)';
@@ -396,6 +396,29 @@ function drawAnims(lit) {
   ctx.globalAlpha = 1;
 }
 
+/**
+ * Time-of-day colour over the world (under the lights, so lamps still glow):
+ * morning blue, evening amber, a grey overcast when it rains by day.
+ */
+function drawTint() {
+  const t = G.tint, dayRain = G.sky === 'day' && G.raining;
+  if (!t && !dayRain) return;
+  ctx.save();
+  if (dayRain) { ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgba(150,162,184,.55)'; ctx.fillRect(0, 0, W, H); }
+  if (t === 'evening') {
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgba(255,170,130,.62)'; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(255,120,80,.22)'); g.addColorStop(1, 'rgba(120,60,140,.10)');
+    ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  } else if (t === 'morning') {
+    ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = 'rgba(150,190,255,.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = 'rgba(255,244,220,.07)'; ctx.fillRect(0, 0, W, H);
+  } else if (t === 'late' && G.sky !== 'day') {
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgba(205,210,240,.35)'; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.restore();
+}
+
 function render() {
   const m = G.map;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -410,6 +433,7 @@ function render() {
   ctx.drawImage(G.sky === 'day' ? m.vimgDay : m.vimg, -camL, -camT);
   drawActors();
   drawAnims(false);
+  drawTint();
   renderLights();
   drawReflections();
   drawAnims(true);

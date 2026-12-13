@@ -14,6 +14,7 @@ const ITEM_ORDER = [];  // bag order
 const ITEM_ICON = {};   // item id -> sprite name
 const RECORDS = {};     // record sleeve id -> { name, desc }
 const REC_ORDER = [];
+const RESIDENTS = {};   // person id -> { name, age, job, ..., schedule }  (js/content/people/*.js)
 
 const Content = {
   finalized: false,
@@ -28,6 +29,12 @@ const Content = {
   actions(o) { Content.merge(ACTIONS, o, 'action'); },
   /** Conversations with people. */
   talk(o) { Content.merge(NPC_TALK, o, 'talk'); },
+  /** Someone who lives here: a profile and a weekly schedule (see js/systems/life.js). */
+  resident(r) {
+    if (RESIDENTS[r.id]) throw new Error(`resident "${r.id}" is defined twice`);
+    RESIDENTS[r.id] = r;
+    return r;
+  },
   merge(dst, o, kind) {
     for (const k of Object.keys(o)) {
       if (k in dst) throw new Error(`${kind} "${k}" is defined twice`);
@@ -60,6 +67,17 @@ const Content = {
         if (it.seat) it.seat = P(...it.seat);
       }
       for (const a of m.anims || []) { a.x *= S; a.y *= S; }
+    }
+    // schedules are written in display units and "HH:MM" like the maps
+    for (const r of Object.values(RESIDENTS)) {
+      r.schedule = r.schedule.map((s) => ({
+        ...s,
+        from: hm(s.from), to: hm(s.to),
+        days: s.days == null || s.days === '*' ? [0, 1, 2, 3, 4, 5, 6] : s.days === 'weekday' ? [1, 2, 3, 4, 5] : s.days === 'weekend' ? [0, 6] : s.days,
+        x: s.x * S, y: s.y * S, clip: s.clip && s.clip * S,
+        talkAt: s.talkAt && [s.talkAt[0] * S, s.talkAt[1] * S, s.talkAt[2]],
+        route: s.route && s.route.map(([x, y]) => [x * S, y * S]),
+      }));
     }
   },
 };

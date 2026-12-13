@@ -24,8 +24,14 @@ function unstickHero() {
   }
 }
 async function enterShop(id, lines) {
+  const m = MAPS[id];
+  if (!Hours.isOpen(m)) {
+    // closed: the shop's own words if it has them, then the hours on the door
+    await say([...(m.closedText ? [].concat(m.closedText()) : ['シャッターが下りている。']), `札には「営業時間 ${Hours.label(m)}」。`]);
+    return;
+  }
   const c = await say(lines, ['入る', 'やめる']);
-  if (c === 0) goTo(id, MAPS[id].start, 1);
+  if (c === 0) goTo(id, m.start, 1);
 }
 
 async function interact(it) {
@@ -60,8 +66,22 @@ function exitChill() {
   G.mode = 'play';
 }
 
+/** "SEASIDE AVENUE ― AM 1:24": streets show the time, shops their name (by day, their day name). */
+function mapTitle(m) {
+  if (!m.outdoor) return (G.sky === 'day' && m.titleDay) || m.title;
+  const h = Clock.hour, mm = String(Math.floor(Clock.tod % 60)).padStart(2, '0');
+  return `${m.title} ― ${h < 12 ? 'AM' : 'PM'} ${h % 12 || 12}:${mm}`;
+}
+
 async function goTo(to, spawn, face) {
-  if (G.mode === 'transition' || G.skyBusy) return false;
+  if (G.mode === 'transition' || G.doorWait) return false;
+  // the town is repainting for a new time of day: go through right after it
+  if (G.skyBusy) {
+    G.doorWait = true;
+    while (G.skyBusy) await wait(50);
+    G.doorWait = false;
+    if (G.mode === 'transition') return false;
+  }
   const back = G.mode;
   G.mode = 'transition';
   G.path = null; G.marker = null; G.pendingAct = null; endJoy();
@@ -88,6 +108,8 @@ async function goTo(to, spawn, face) {
   $('#fade').classList.remove('on');
   await wait(380);
   G.mode = 'play';
-  toast((G.sky === 'day' && MAPS[to].titleDay) || MAPS[to].title, 2000);
+  toast(mapTitle(MAPS[to]), 2000);
+  Bus.emit('mapEnter', G.map);
+  Save.soon();
   return true;
 }

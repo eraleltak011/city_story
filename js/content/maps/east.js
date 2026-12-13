@@ -7,8 +7,7 @@
 const east = Content.map({
   ...STRIP,
   id: 'east',
-  title: 'HARBOR LIGHTS ― AM 1:52',
-  titleDay: 'HARBOR LIGHTS ― PM 3:40',
+  title: 'HARBOR LIGHTS',   // the toast adds the time of day
   dayWash: seaWash(95, 290),
   src: 'assets/map_east.jpeg', img: 'assets/map_east_px.png', fgImg: 'assets/fg_east.png',
   ambient: [94, 100, 166],
@@ -87,7 +86,6 @@ const east = Content.map({
   start: P(60, 520),
 });
 east.npcs = [
-  { id: 'bather', spr: 'yk_d0', x: 610, y: 1002, name: 'おじさん', sky: 'rc' },
 ];
 east.fg = [
   ...[55, 560, 1030, 1525, 1990].map((x) => palmD(x, 140, 372)),

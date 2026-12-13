@@ -7,6 +7,8 @@
 const gamecenter = Content.map(interior({
   id: 'gamecenter',
   title: 'GAME CENTER ― 深夜2時まで',
+  hours: OPEN([['10:00', '26:00']]),
+  closedText: () => ['シャッターが下りている。中から、かすかにデモ画面の音。'],
   titleDay: 'GAME CENTER ― OPEN',
   src: 'assets/map_gamecenter.jpeg', img: 'assets/map_gamecenter_px.png', fgImg: 'assets/fg_gamecenter.png',
   bg: '#0c0a16',

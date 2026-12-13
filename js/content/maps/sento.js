@@ -7,6 +7,8 @@
 const sento = Content.map(interior({
   id: 'sento',
   title: '銭湯 ― 深夜1時まで',
+  hours: OPEN([['15:00', '25:00']], [1]),   // closed on Mondays
+  closedText: () => [Clock.dow === 1 ? '「本日定休日」の札。……月曜はお休みだった。' : 'のれんがまだ出ていない。'],
   titleDay: '銭湯 ― 営業中',
   src: 'assets/map_sento.jpeg', img: 'assets/map_sento_px.png', fgImg: 'assets/fg_sento.png',
   bg: '#1a120c',
@@ -44,7 +46,6 @@ const sento = Content.map(interior({
 }));
 sento.npcs = [
   { id: 'obaa', spr: 'tk_grandma', x: 800, y: 1760, clip: 1712, talkAt: [800, 1530, 0], name: 'おばあちゃん' },
-  { id: 'bather', spr: 'yk_d0', x: 1260, y: 1700, name: 'おじさん', sky: 'rc' },
 ];
 sento.fg = [fd(1900, [665, 1740, 995, 1900])];                                       // the bandai's front desk
 sento.anims = [

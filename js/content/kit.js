@@ -63,3 +63,7 @@ const fdr = (base, ...rects) => ({ ...fd(base, ...rects), raw: true });   // cut
 // ---- outdoor strips (asset pack v4): lamps, palms, poles, signs drawn over anyone behind them
 const lampD = (x, top, base) => fd(base, [x - 14, top, x + 14, base]);
 const palmD = (x, top, base) => fd(base, [x - 60, top, x + 60, base]);
+
+// Opening hours: OPEN([['11:00', '27:00']], [3]) = 11:00 to 3:00 a.m., closed on Wednesdays (0 = Sunday).
+// Times past 24:00 run into the next morning. Shops without `hours` never close.
+const OPEN = (spans, closed = []) => ({ spans: spans.map(([a, b]) => [hm(a), hm(b)]), closed });

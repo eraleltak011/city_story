@@ -42,7 +42,6 @@ const laundry = Content.map(interior({
   start: P(830, 1530),
 }));
 laundry.npcs = [
-  { id: 'mina', spr: 'mn_d0', x: 830, y: 1190, name: 'ミナ', sky: 'cd' },
 ];
 laundry.fg = [];
 }
