@@ -117,17 +117,57 @@ function onTap(cx, cy) {
     const r = it.hit;
     if (wx >= r.x - pad && wx <= r.x + r.w + pad && wy >= r.y - pad && wy <= r.y + r.h + pad) {
       if (G.near === it) { interact(it); return; }
-      walkTo(it.spot.x, it.spot.y, it);
+      approach(it);
       return;
     }
   }
   walkTo(wx, wy, null);
 }
-function walkTo(x, y, it, quiet) {
-  const p = findPath(G.map, G.hero.x, G.hero.y, x, y);
-  if (!p || !p.length) { G.marker = { x, y, t: 0, bad: true }; return; }
+/**
+ * Walk up to something: of the places it can be used from, the one with the
+ * shortest walk that really gets there. Says so when none can be reached.
+ */
+function approach(it) {
+  const h = G.hero, m = G.map;
+  let best = null, bl = Infinity;
+  for (const s of it.spots || [it.spot]) {
+    const p = findPath(m, h.x, h.y, s.x, s.y);
+    if (!p || !p.length) continue;
+    const e = p[p.length - 1];
+    if (Math.hypot(e.x - s.x, e.y - s.y) > 4 * m.hs) continue;
+    let len = 0, px = h.x, py = h.y;
+    for (const q of p) { len += Math.hypot(q.x - px, q.y - py); px = q.x; py = q.y; }
+    if (len < bl) { bl = len; best = { s, p }; }
+  }
+  if (!best) {
+    // on the far side of a gate (the rooftop deck): go through it first, then on
+    const gets = (p, x, y) => p && p.length && Math.hypot(p[p.length - 1].x - x, p[p.length - 1].y - y) <= 4 * m.hs;
+    for (const g of m.interact) {
+      if (!g.to || g === it) continue;
+      const toGate = findPath(m, h.x, h.y, g.spot.x, g.spot.y);
+      if (!gets(toGate, g.spot.x, g.spot.y) || !gets(findPath(m, g.to.x, g.to.y, it.spot.x, it.spot.y), it.spot.x, it.spot.y)) continue;
+      G.afterHop = { via: g, it };
+      walkTo(g.spot.x, g.spot.y, g, false, toGate);
+      return;
+    }
+    cantReach(it.spot.x, it.spot.y);
+    return;
+  }
+  if (it.spots) { it.spot = best.s; it.zone = it.zones[it.spots.indexOf(best.s)]; it.face = best.s.face; }
+  walkTo(best.s.x, best.s.y, it, false, best.p);
+}
+/** No way there: a crossed-out marker and a word, instead of silently doing nothing. */
+function cantReach(x, y) {
+  G.marker = { x, y, t: 0, bad: true };
+  G.path = null; G.pendingAct = null;
+  if (!G.cantT || G.t - G.cantT > 2) { G.cantT = G.t; toast('そこへは行けないみたい', 1100); }
+}
+function walkTo(x, y, it, quiet, path) {
+  const p = path || findPath(G.map, G.hero.x, G.hero.y, x, y);
+  if (!p || !p.length) { cantReach(x, y); return; }
   if (it && !quiet) it.chase = 0;
-  G.path = p; G.pendingAct = it; G.stuck = 0;
+  if (G.afterHop && G.afterHop.via !== it) G.afterHop = null;   // a new walk: forget the plan to go on
+  G.path = p; G.pendingAct = it; G.stuck = 0; G.replans = 0;
   const e = p[p.length - 1];
   G.marker = { x: e.x, y: e.y, t: 0 };
   if (!quiet) audio.click();

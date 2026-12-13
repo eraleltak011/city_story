@@ -102,13 +102,19 @@ function updateCast(dt) {
     }
     // Kenji walks his beat with a 4-way walk cycle and turns to you when you come close
     if (n.route) {
-      const near = Math.hypot(G.hero.x - n.cx, G.hero.y - n.cy) < 56 * hs || G.near === n.it || G.pendingAct === n.it || G.mode === 'dialog';
+      // they turn to you when you come close; someone who only stands nearby is
+      // looked at for a moment, then they carry on (talking keeps them, of course)
+      const busy = (n.it && (G.near === n.it || G.pendingAct === n.it)) || G.mode === 'dialog';
+      const close = Math.hypot(G.hero.x - n.cx, G.hero.y - n.cy) < 56 * hs;
+      n.nearT = close && !busy ? (n.nearT || 0) + dt : 0;
+      const near = busy || (close && n.nearT < 3);
       n.moving = false;
       if (n.ri == null) { n.ri = 1; n.rd = 1; }
       if (near) {
         const dx = G.hero.x - n.cx, dy = G.hero.y - n.cy;
         n.face = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'l' : 'r') : dy < 0 ? 'u' : 'd';
       } else if (n.pause > 0) n.pause -= dt;
+      else if (giveWay(m, n, n.route[n.ri][0] - n.cx, n.route[n.ri][1] - n.cy, dt)) { /* waiting for someone to pass */ }
       else {
         const [tx, ty] = n.route[n.ri], dx = tx - n.cx, dy = ty - n.cy, d = Math.hypot(dx, dy), st = 22 * hs * dt;
         if (d <= st) {
@@ -138,6 +144,43 @@ function updateCast(dt) {
       if (n.it) placeNpcIt(m, n, hs);
     }
   }
+}
+
+/**
+ * Someone walking (dx, dy) stops for whoever is just ahead: the hero always,
+ * another walker when it is their turn (a fixed order, so two people never
+ * both wait). After a short wait they go on anyway, so nobody is ever stuck
+ * for good in a narrow aisle: true for the hero too, who is never blocked by
+ * people walking.
+ */
+const GIVE_WAY = { near: 17, wait: 1.4, grace: 1.2 };
+function giveWay(m, n, dx, dy, dt) {
+  const hs = m.hs, d = Math.hypot(dx, dy);
+  if (n.graceT > 0) { n.graceT -= dt; return false; }
+  if (d < 0.01) return false;
+  const ux = dx / d, uy = dy / d;
+  const ahead = (x, y) => {
+    const ex = x - n.cx, ey = y - n.cy, dist = Math.hypot(ex, ey);
+    return dist < GIVE_WAY.near * hs && ex * ux + ey * uy > dist * 0.35;
+  };
+  let who = null;
+  if (G.mode !== 'transition' && ahead(G.hero.x, G.hero.y)) who = G.hero;
+  else {
+    for (const o of m.cast) {
+      if (o === n || (o.spr || '').startsWith('cat') || !ahead(o.cx, o.cy)) continue;
+      // a person standing still, or a walker whose turn it is, is waited for
+      const turn = !(o.route || (o.path && o.path.length)) || hashStr(o.id) < hashStr(n.id);
+      if (turn) { who = o; break; }
+    }
+  }
+  if (!who) { n.waitT = 0; return false; }
+  n.waitT = (n.waitT || 0) + dt;
+  if (n.waitT > GIVE_WAY.wait) { n.waitT = 0; n.graceT = GIVE_WAY.grace; return false; }
+  // look at them while waiting
+  const ex = (who.cx ?? who.x) - n.cx, ey = (who.cy ?? who.y) - n.cy;
+  n.face = Math.abs(ex) > Math.abs(ey) ? (ex < 0 ? 'l' : 'r') : ey < 0 ? 'u' : 'd';
+  n.moving = false;
+  return true;
 }
 
 /** One cast member, y-sorted with the hero and the foreground. */
@@ -271,6 +314,7 @@ function stepPathWalker(m, n, dt) {
     return;
   }
   const dx = wp.x - n.cx, dy = wp.y - n.cy, d = Math.hypot(dx, dy), st = 26 * hs * dt;
+  if (giveWay(m, n, dx, dy, dt)) { n.moving = false; if (n.walk) n.spr = `${n.walk}_${n.face || 'd'}0`; return; }
   if (d <= st) { n.cx = wp.x; n.cy = wp.y; n.path.shift(); }
   else { n.cx += (dx / d) * st; n.cy += (dy / d) * st; }
   n.moving = true;

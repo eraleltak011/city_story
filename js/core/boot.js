@@ -161,7 +161,8 @@ async function boot() {
   applySkyUi();
   const sp = G.map.start || G.map.triggers[0].spawn;
   const r = G.resume && G.resume.map === startMap && !q ? G.resume : null;
-  if (r && !collides(G.map, r.x, r.y)) { G.hero.x = r.x; G.hero.y = r.y; G.hero.face = r.face || 0; }
+  // a spot saved under an older layout may now be inside furniture: the nearest safe one
+  if (r) { const p = safeSpot(G.map, r.x, r.y); G.hero.x = p.x; G.hero.y = p.y; G.hero.face = r.face || 0; }
   else { G.hero.x = sp.x; G.hero.y = sp.y; G.hero.face = 0; }
   unstickHero();
   updateCamera(0, true);
