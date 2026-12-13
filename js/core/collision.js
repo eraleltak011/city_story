@@ -51,6 +51,28 @@ function nudge(axis, d, prefer) {
   return false;
 }
 
+// ================================================================ street seams
+/** Carry the hero's height over a seam: piecewise-linear between the strips' matching row lines. */
+function seamY(y, from, to) {
+  if (y <= from[0]) return to[0] + (y - from[0]);
+  for (let i = 1; i < from.length; i++) {
+    if (y <= from[i]) { const k = (y - from[i - 1]) / Math.max(1, from[i] - from[i - 1]); return to[i - 1] + k * (to[i] - to[i - 1]); }
+  }
+  return to[to.length - 1];
+}
+/** The nearest walkable spot to (x, y), scanning up / down first and then inward. */
+function freeSpotNear(m, x, y, inward) {
+  const st = 3 * (m.heroH / 52);
+  for (let r = 0; r < 160; r++) {
+    for (const dy of r ? [r * st, -r * st] : [0]) {
+      for (let k = 0; k < 4; k++) {
+        const px = x + inward * k * 8 * st, py = y + dy;
+        if (py > 0 && py < m.h && !collides(m, px, py)) return { x: px, y: py };
+      }
+    }
+  }
+  return { x, y };
+}
 // ================================================================ path finding (A*)
 function buildGrid(m) {
   const cs = (m.cs = Math.max(6, m.hs * 3));
@@ -59,7 +81,31 @@ function buildGrid(m) {
   for (let y = 0; y < m.gh; y++) {
     for (let x = 0; x < m.gw; x++) m.grid[y * m.gw + x] = collides(m, (x + 0.5) * cs, (y + 0.5) * cs) ? 0 : 1;
   }
+  // how far each cell is from the nearest wall or furniture (virtual px), for the path cost
+  const cf = clearField(m);
+  m.gclear = new Float32Array(m.gw * m.gh);
+  for (let y = 0; y < m.gh; y++) {
+    for (let x = 0; x < m.gw; x++) {
+      const X = Math.min(cf.gw - 1, Math.floor(((x + 0.5) * cs) / cf.st)), Y = Math.min(cf.gh - 1, Math.floor(((y + 0.5) * cs) / cf.st));
+      m.gclear[y * m.gw + x] = cf.clear[Y * cf.gw + X];
+    }
+  }
 }
+/**
+ * Distance to the nearest obstacle per virtual px, from the map's own walls and
+ * furniture (not the people: they move). Cached until the blocks change (the
+ * editor clears m.clearF).
+ */
+function clearField(m) {
+  const base = m.baseBlocks || m.blocks;
+  if (m.clearF && m.clearF.of === base && m.clearF.n === base.length) return m.clearF;
+  const { st, gw, gh, free } = obstacleGrid(m, base);
+  m.clearF = { of: base, n: base.length, st, gw, gh, clear: distanceField(free, gw, gh) };
+  return m.clearF;
+}
+/** Paths keep this far (virtual px) from walls where they can; closer costs more. */
+const PATH_COMFY = 16, PATH_PUSH = 3;
+const cellCost = (m, i) => 1 + PATH_PUSH * Math.max(0, (PATH_COMFY - m.gclear[i]) / PATH_COMFY);
 function nearestFree(m, idx, R) {
   const gx0 = idx % m.gw, gy0 = (idx / m.gw) | 0;
   let best = -1, bd = 1e9;
@@ -83,6 +129,29 @@ function lineFree(m, x0, y0, x1, y1) {
   }
   return true;
 }
+/** Clearance (virtual px) at a point, from the path grid. */
+function gclearAt(m, x, y) {
+  const gx = clamp(Math.floor(x / m.cs), 0, m.gw - 1), gy = clamp(Math.floor(y / m.cs), 0, m.gh - 1);
+  return m.gclear ? m.gclear[gy * m.gw + gx] : 99;
+}
+/** A straight walk that is free all the way and never closer to the walls than `need`. */
+function lineComfy(m, x0, y0, x1, y1, need) {
+  if (!lineFree(m, x0, y0, x1, y1)) return false;
+  if (!m.gclear || need <= 0) return true;
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (m.cs * 0.5));
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (gclearAt(m, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k) < need) return false;
+  }
+  return true;
+}
+/** Every leg of a walk, from where you stand to the last point, is free. */
+function pathSafe(m, sx, sy, path) {
+  let x = sx, y = sy;
+  for (const p of path) { if (!lineFree(m, x, y, p.x, p.y)) return false; x = p.x; y = p.y; }
+  return true;
+}
+const pathLength = (sx, sy, path) => { let l = 0, x = sx, y = sy; for (const p of path) { l += Math.hypot(p.x - x, p.y - y); x = p.x; y = p.y; } return l; };
 function findPath(m, sx, sy, tx, ty) {
   const cs = m.cs, gw = m.gw, gh = m.gh, N = gw * gh;
   const cell = (x, y) => clamp(Math.floor(y / cs), 0, gh - 1) * gw + clamp(Math.floor(x / cs), 0, gw - 1);
@@ -136,7 +205,7 @@ function findPath(m, sx, sy, tx, ty) {
         const ni = ny * gw + nx;
         if (!m.grid[ni] || closed[ni]) continue;
         if (dx && dy && (!m.grid[cy * gw + nx] || !m.grid[ny * gw + cx])) continue;
-        const ng = gs[cur] + (dx && dy ? Math.SQRT2 : 1);
+        const ng = gs[cur] + (dx && dy ? Math.SQRT2 : 1) * (m.gclear ? cellCost(m, ni) : 1);
         if (ng < gs[ni]) { gs[ni] = ng; fs[ni] = ng + hfn(ni); par[ni] = cur; push(ni); }
       }
     }
@@ -145,14 +214,22 @@ function findPath(m, sx, sy, tx, ty) {
   const pts = [];
   for (let i = goal; i !== -1 && i !== start; i = par[i]) pts.push({ x: ((i % gw) + 0.5) * cs, y: (((i / gw) | 0) + 0.5) * cs });
   pts.reverse();
+  // the cell you stand in first, when its centre is not in a straight line from you
+  const sc = { x: ((start % gw) + 0.5) * cs, y: (((start / gw) | 0) + 0.5) * cs };
+  if (pts.length && !lineFree(m, sx, sy, pts[0].x, pts[0].y) && lineFree(m, sx, sy, sc.x, sc.y)) pts.unshift(sc);
   if (exact) pts.push({ x: tx, y: ty });
   if (!pts.length) pts.push({ x: tx, y: ty });
-  // string pulling
+  // string pulling: cut corners only where the straight line stays as clear of
+  // the furniture as the grid path it replaces (capped: open floor needs no more)
   const out = [];
   let cx = sx, cy = sy, i = 0;
   while (i < pts.length) {
-    let j = i;
-    while (j + 1 < pts.length && j - i < 60 && lineFree(m, cx, cy, pts[j + 1].x, pts[j + 1].y)) j++;
+    let j = i, need = Math.min(10, gclearAt(m, pts[i].x, pts[i].y));
+    while (j + 1 < pts.length && j - i < 60) {
+      const nn = Math.min(need, gclearAt(m, pts[j + 1].x, pts[j + 1].y));
+      if (!lineComfy(m, cx, cy, pts[j + 1].x, pts[j + 1].y, nn - 0.5)) break;
+      need = nn; j++;
+    }
     out.push(pts[j]);
     cx = pts[j].x; cy = pts[j].y;
     i = j + 1;

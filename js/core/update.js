@@ -64,7 +64,7 @@ function updateHero(dt) {
           return;
         }
         G.stuck += dt;
-        if (G.stuck > 0.35) { G.path = null; G.marker = null; G.pendingAct = null; }
+        if (G.stuck > 0.35) replanOrStop();
         h.moving = false;
         return;
       }
@@ -79,7 +79,7 @@ function updateHero(dt) {
     setFace(vx, vy);
     if (G.path) {
       G.stuck = prog < spd * dt * 0.2 ? G.stuck + dt : 0;
-      if (G.stuck > 0.35) { G.path = null; G.marker = null; G.pendingAct = null; }
+      if (G.stuck > 0.35) replanOrStop();
     }
     h.moving = prog > 0.01;
     animate(dt, h.moving ? sf : 0);
@@ -87,6 +87,24 @@ function updateHero(dt) {
     h.moving = false;
     h.anim = 0; h.frame = 0;
   }
+}
+/**
+ * Stuck on the way (someone stepped into the path, a corner): look for another
+ * way to the same place twice, then give up and say so.
+ */
+function replanOrStop() {
+  const h = G.hero, m = G.map, goal = G.path && G.path[G.path.length - 1];
+  G.stuck = 0;
+  if (goal && (G.replans || 0) < 2) {
+    G.replans = (G.replans || 0) + 1;
+    const p = findPath(m, h.x, h.y, goal.x, goal.y);
+    if (p && p.length && Math.hypot(p[p.length - 1].x - goal.x, p[p.length - 1].y - goal.y) < 4 * m.hs) { G.path = p; return; }
+  }
+  const it = G.pendingAct;
+  G.path = null; G.pendingAct = null;
+  // close enough to use it after all
+  if (it && inZone(it, h.x, h.y)) { interact(it); return; }
+  if (goal) cantReach(goal.x, goal.y);
 }
 function animate(dt, sf) {
   const h = G.hero;
@@ -111,7 +129,7 @@ function arrive() {
   G.path = null; G.marker = null;
   const it = G.pendingAct; G.pendingAct = null;
   if (!it) return;
-  if (inRect(it.zone, G.hero.x, G.hero.y)) { interact(it); return; }
+  if (inZone(it, G.hero.x, G.hero.y)) { interact(it); return; }
   // someone who walks about: close enough to talk counts, otherwise follow them
   const n = it.npc;
   if (n) {
@@ -136,8 +154,9 @@ function updateNear(dt) {
   let best = null, bd = 1e9;
   if (G.mode === 'play') {
     for (const it of m.interact) {
-      if (!inRect(it.zone, h.x, h.y)) continue;
-      const d = Math.hypot(it.spot.x - h.x, it.spot.y - h.y);
+      if (!inZone(it, h.x, h.y)) continue;
+      const s = nearestSpot(it, h.x, h.y);
+      const d = Math.hypot(s.x - h.x, s.y - h.y);
       if (d < bd) { bd = d; best = it; }
     }
   }
@@ -166,27 +185,6 @@ function updateTriggers() {
   if (G.armed && G.mode === 'play') goTo(hit.to, hit.spawn, hit.face);
 }
 
-/** Carry the hero's height over a seam: piecewise-linear between the strips' matching row lines. */
-function seamY(y, from, to) {
-  if (y <= from[0]) return to[0] + (y - from[0]);
-  for (let i = 1; i < from.length; i++) {
-    if (y <= from[i]) { const k = (y - from[i - 1]) / Math.max(1, from[i] - from[i - 1]); return to[i - 1] + k * (to[i] - to[i - 1]); }
-  }
-  return to[to.length - 1];
-}
-/** The nearest walkable spot to (x, y), scanning up / down first and then inward. */
-function freeSpotNear(m, x, y, inward) {
-  const st = 3 * (m.heroH / 52);
-  for (let r = 0; r < 160; r++) {
-    for (const dy of r ? [r * st, -r * st] : [0]) {
-      for (let k = 0; k < 4; k++) {
-        const px = x + inward * k * 8 * st, py = y + dy;
-        if (py > 0 && py < m.h && !collides(m, px, py)) return { x: px, y: py };
-      }
-    }
-  }
-  return { x, y };
-}
 function crossSeam(m, side) {
   const to = MAPS[m.edges[side]], h = G.hero;
   const y = seamY(h.y, m.rows, to.rows);

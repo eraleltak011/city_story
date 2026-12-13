@@ -37,11 +37,19 @@ async function enterShop(id, lines) {
 async function interact(it) {
   if (G.mode !== 'play' || G.acting) return;
   G.path = null; G.marker = null; G.pendingAct = null;
-  G.hero.face = it.face; G.hero.moving = false;
+  G.hero.face = it.spots ? nearestSpot(it, G.hero.x, G.hero.y).face : it.face; G.hero.moving = false;
   const fn = ACTIONS[it.id];
   if (!fn) return;
   G.acting = true;
+  const from = { x: G.hero.x, y: G.hero.y };
   try { await fn(it); } catch (err) { reportError(err, 'action:' + it.id); } finally { G.acting = false; }
+  // went through a gate on the way to something: carry on to it (not if you stayed put)
+  const next = G.afterHop;
+  if (next && next.via === it) {
+    G.afterHop = null;
+    for (let i = 0; i < 80 && G.mode !== 'play'; i++) await wait(50);
+    if (G.mode === 'play' && Math.hypot(G.hero.x - from.x, G.hero.y - from.y) > 30 * G.map.hs) approach(next.it);
+  }
 }
 
 function enterChill(it) {
