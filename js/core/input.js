@@ -1,0 +1,247 @@
+// =============================================================
+//  Input: touch pad, taps, mouse, keyboard, HUD buttons
+// =============================================================
+// ================================================================ input
+const touch = $('#touch');
+const padEl = $('#pad'), knobEl = $('#padKnob');
+{
+  const b = pixelCircle(32, 4, 'rgba(63,240,255,.35)', 'rgba(233,226,255,.95)');
+  const k = pixelCircle(14, 0, 'rgba(255,79,176,.95)', 'rgba(20,10,40,1)', 'rgba(255,190,230,1)');
+  const pb = $('#padBase'), pk = $('#padKnob');
+  pb.width = 32; pb.height = 32; pb.getContext('2d').drawImage(b, 0, 0);
+  pk.width = 14; pk.height = 14; pk.getContext('2d').drawImage(k, 0, 0);
+}
+const ptrs = new Map();
+const local = (e) => { const r = frame.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+function placeGhostPad() {
+  if (G.joy) return;
+  padEl.style.left = `${Math.max(84, CSSW * 0.2)}px`;
+  padEl.style.top = `${CSSH - 118}px`;
+  knobEl.style.transform = 'translate(0,0)';
+  padEl.classList.remove('on');
+  padEl.classList.toggle('ghost', G.mode === 'play');
+}
+function startJoy(rec) {
+  G.joy = { id: rec.id, ox: rec.x0, oy: rec.y0, vx: 0, vy: 0, mag: 0 };
+  rec.joy = true;
+  G.path = null; G.marker = null; G.pendingAct = null;
+  padEl.style.left = `${rec.x0}px`; padEl.style.top = `${rec.y0}px`;
+  padEl.classList.add('on'); padEl.classList.remove('ghost');
+  updateJoy(rec);
+}
+function updateJoy(rec) {
+  const j = G.joy;
+  const R = 46;
+  let dx = rec.x - j.ox, dy = rec.y - j.oy;
+  let d = Math.hypot(dx, dy);
+  if (d > R * 1.25) { // floating base follows the thumb
+    const k = 1 - (R * 1.25) / d;
+    j.ox += dx * k; j.oy += dy * k;
+    padEl.style.left = `${j.ox}px`; padEl.style.top = `${j.oy}px`;
+    dx = rec.x - j.ox; dy = rec.y - j.oy; d = Math.hypot(dx, dy);
+  }
+  const mag = Math.min(1, d / R);
+  if (mag < 0.18) { j.mag = 0; j.vx = 0; j.vy = 0; }
+  else {
+    const a8 = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    j.vx = Math.cos(a8); j.vy = Math.sin(a8);
+    j.mag = mag;
+  }
+  const kd = Math.min(d, R);
+  const kx = d ? (dx / d) * kd : 0, ky = d ? (dy / d) * kd : 0;
+  knobEl.style.transform = `translate(${Math.round(kx / 4) * 4}px,${Math.round(ky / 4) * 4}px)`;
+}
+function endJoy() {
+  if (!G.joy) return;
+  G.joy = null;
+  for (const r of ptrs.values()) r.joy = false;
+  placeGhostPad();
+}
+
+touch.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { touch.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  const p = local(e);
+  const mouse = e.pointerType === 'mouse';
+  if (mouse && e.button !== 0) return;
+  if (window.focus) window.focus();
+  const rec = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, t0: performance.now(), joy: false, mouse, follow: false };
+  ptrs.set(e.pointerId, rec);
+  if (mouse) { if (G.mode === 'play') G.mouse = rec; return; }
+  if (G.mode === 'play' && !G.joy && p.x < CSSW * 0.55 && p.y > CSSH * 0.52) startJoy(rec);
+});
+touch.addEventListener('pointermove', (e) => {
+  const rec = ptrs.get(e.pointerId);
+  if (!rec) return;
+  const p = local(e);
+  rec.x = p.x; rec.y = p.y;
+  if (rec.mouse) return; // mouse: press-and-hold follows the cursor (see updateHero)
+  if (rec.joy) { updateJoy(rec); return; }
+  if (G.mode === 'play' && !G.joy && Math.hypot(p.x - rec.x0, p.y - rec.y0) > 14) startJoy(rec);
+});
+const ptrEnd = (e) => {
+  const rec = ptrs.get(e.pointerId);
+  if (!rec) return;
+  ptrs.delete(e.pointerId);
+  if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  const moved = Math.hypot(rec.x - rec.x0, rec.y - rec.y0);
+  const quick = performance.now() - rec.t0 < 450;
+  if (rec.mouse) {
+    if (G.mouse === rec) G.mouse = null;
+    document.body.classList.remove('follow');
+    if (!rec.follow) onTap(rec.x, rec.y);
+    return;
+  }
+  if (rec.joy) {
+    endJoy();
+    if (moved < 10 && quick) onTap(rec.x, rec.y);
+    return;
+  }
+  if (moved < 14) onTap(rec.x, rec.y);
+};
+touch.addEventListener('pointerup', ptrEnd);
+touch.addEventListener('pointercancel', (e) => { const rec = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); if (rec && rec.joy) endJoy(); if (rec && G.mouse === rec) G.mouse = null; });
+
+function onTap(cx, cy) {
+  if (G.mode === 'dialog') { Dlg.advance(false); return; }
+  if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode === 'bag') { toggleBag(false); return; }
+  if (G.mode !== 'play') return;
+  const wx = (cx * VPC + camL) / Z, wy = (cy * VPC + camT) / Z;
+  const m = G.map;
+  const pad = 4 * m.hs;
+  for (const it of m.interact) {
+    const r = it.hit;
+    if (wx >= r.x - pad && wx <= r.x + r.w + pad && wy >= r.y - pad && wy <= r.y + r.h + pad) {
+      if (G.near === it) { interact(it); return; }
+      walkTo(it.spot.x, it.spot.y, it);
+      return;
+    }
+  }
+  walkTo(wx, wy, null);
+}
+function walkTo(x, y, it, quiet) {
+  const p = findPath(G.map, G.hero.x, G.hero.y, x, y);
+  if (!p || !p.length) { G.marker = { x, y, t: 0, bad: true }; return; }
+  if (it && !quiet) it.chase = 0;
+  G.path = p; G.pendingAct = it; G.stuck = 0;
+  const e = p[p.length - 1];
+  G.marker = { x: e.x, y: e.y, t: 0 };
+  if (!quiet) audio.click();
+}
+
+// action button
+const actBtn = $('#act');
+actBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  actBtn.classList.add('pressed');
+  if (navigator.vibrate) navigator.vibrate(15);
+  if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  doAction();
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) actBtn.addEventListener(ev, () => actBtn.classList.remove('pressed'));
+function doAction() {
+  if (G.mode === 'dialog') { Dlg.advance(true); return; }
+  if (G.mode === 'chill') { exitChill(); return; }
+  if (G.mode !== 'play') return;
+  if (G.near) interact(G.near);
+  else audio.click();
+}
+
+// keyboard
+const KEYMAP = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+const OK_KEYS = ['Space', 'Enter', 'NumpadEnter', 'KeyZ'];
+// controls guide: a side panel on wide PC screens, a pop-up (via ?) everywhere else
+const helpEl = $('#help');
+const helpWide = () => IS_PC && innerWidth >= 1100;
+function toggleHelp(force) {
+  const b = document.body.classList;
+  if (helpWide()) { b.remove('helpOpen'); b.toggle('helpHidden', force === undefined ? undefined : !force); }
+  else b.toggle('helpOpen', force);
+}
+helpEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!helpWide()) toggleHelp(false); });
+const songToast = () => { if (audio.playing) toast(`♪ NOW PLAYING\n${audio.title}`, 1800); };
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const c = e.code;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') { G.keys.shift = true; return; }
+  if (G.mode === 'title') {
+    if (OK_KEYS.includes(c)) { e.preventDefault(); startGame(); }
+    return;
+  }
+  // music keys work everywhere
+  if (!e.repeat) {
+    if (c === 'KeyM') { audio.next(); songToast(); return; }
+    if (c === 'KeyN') { audio.prev(); songToast(); return; }
+    if (c === 'KeyP') { audio.toggle(); songToast(); return; }
+    if (c === 'KeyL') { fileInput.click(); return; }
+    if (c === 'KeyH' || c === 'Slash') { toggleHelp(); return; }
+    if (c === 'KeyC' && window.Dbg) { Dbg.toggle(); return; }
+    if (c === 'KeyT') { cycleSky(); return; }
+    if (c === 'KeyI') { toggleBag(); return; }
+  }
+  if (G.mode === 'bag') {
+    if (['Escape', 'KeyX', ...OK_KEYS].includes(c)) { toggleBag(false); e.preventDefault(); }
+    return;
+  }
+  if (G.mode === 'dialog' && Dlg.shown) {
+    if (c === 'ArrowUp' || c === 'KeyW') { Dlg.setSel(Dlg.sel - 1); audio.click(); e.preventDefault(); return; }
+    if (c === 'ArrowDown' || c === 'KeyS') { Dlg.setSel(Dlg.sel + 1); audio.click(); e.preventDefault(); return; }
+    const n = /^(Digit|Numpad)([1-9])$/.exec(c);
+    if (n && +n[2] <= Dlg.choices.length) { Dlg.pick(+n[2] - 1); e.preventDefault(); return; }
+  }
+  if (KEYMAP[c]) { G.keys[KEYMAP[c]] = true; e.preventDefault(); return; }
+  if (OK_KEYS.includes(c)) {
+    if (!e.repeat) { actBtn.classList.add('pressed'); doAction(); }
+    e.preventDefault();
+    return;
+  }
+  if ((c === 'Escape' || c === 'KeyX') && !e.repeat) {
+    if (G.mode === 'dialog') { if (Dlg.shown) Dlg.pick(Dlg.choices.length - 1); else Dlg.advance(false); }
+    else if (G.mode === 'chill') exitChill();
+    else if (G.mode === 'play' && G.path) { G.path = null; G.marker = null; G.pendingAct = null; }
+    e.preventDefault();
+  }
+});
+addEventListener('keyup', (e) => {
+  if (KEYMAP[e.code]) G.keys[KEYMAP[e.code]] = false;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') G.keys.shift = false;
+  if (OK_KEYS.includes(e.code)) actBtn.classList.remove('pressed');
+});
+// keep keyboard focus on the game: buttons never steal it (Space would re-press them)
+document.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+addEventListener('blur', () => { G.keys = {}; });
+
+// HUD
+$('#hud').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#hud .btns').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (navigator.vibrate) navigator.vibrate(10);
+  const a = b.dataset.a;
+  if (a === 'load') { fileInput.click(); return; }
+  if (a === 'sky') { cycleSky(); return; }
+  if (a === 'bag') { toggleBag(); return; }
+  if (a === 'help') {
+    if (b.dataset.long) { delete b.dataset.long; return; }   // long-press opened the debug editor
+    toggleHelp(); return;
+  }
+  audio.init();
+  if (a === 'play') audio.toggle();
+  if (a === 'next') audio.next();
+  if (a === 'prev') audio.prev();
+  songToast();
+});
+$('#tape').addEventListener('click', () => { audio.init(); audio.next(); toast(`♪ NOW PLAYING\n${audio.title}`, 1800); });
+const songTitleEl = $('#songTitle'), playBtn = $('#playBtn');
+audio.onChange = () => {
+  songTitleEl.textContent = audio.playing ? `${audio.title}  ･･･  CITY FM 80.5  ･･･  ` : '— PAUSE —';
+  playBtn.textContent = audio.playing ? '❚❚' : '▶';
+};
+
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) document.addEventListener(ev, (e) => e.preventDefault());
+document.addEventListener('visibilitychange', () => {
+  if (!audio.ctx) return;
+  if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume();
+});

@@ -1,5 +1,5 @@
 // =============================================================
-//  Sprite processing & procedural pixel bitmaps
+//  Graphics helpers: offscreen canvases, bitmaps, sprite drawing
 // =============================================================
 const mk = (w, h) => {
   const c = document.createElement('canvas');
@@ -110,4 +110,33 @@ function lightSprite(col) {
   g.fillRect(0, 0, 64, 64);
   lightCache.set(col, c);
   return c;
+}
+
+let sprImg = null;
+const SPR_CACHE = new Map();
+/** One atlas sprite as its own canvas (optionally mirrored). */
+function sprCanvas(name, flip) {
+  const key = name + (flip ? '|f' : '');
+  if (SPR_CACHE.has(key)) return SPR_CACHE.get(key);
+  const [sx, sy, w, h] = SPR_ATLAS[name];
+  const c = mk(w, h), g = c.getContext('2d');
+  if (flip) { g.translate(w, 0); g.scale(-1, 1); }
+  g.drawImage(sprImg, sx, sy, w, h, 0, 0, w, h);
+  SPR_CACHE.set(key, c);
+  return c;
+}
+/** Draw a sprite with its anchor (feet) at virtual px (x, y). */
+function drawSprAt(name, x, y, flip, rows) {
+  const [, , w, h, ax, ay] = SPR_ATLAS[name];
+  const c = sprCanvas(name, flip);
+  const dx = flip ? x - (w - ax) : x - ax, dy = y - ay;
+  const rh = rows == null ? h : Math.max(0, Math.min(h, rows));
+  if (rh > 0) ctx.drawImage(c, 0, 0, w, rh, dx, dy, w, rh);
+}
+/** Pixel contact shadow, same style as the hero's. */
+function pixelShadow(x, y, wdt) {
+  ctx.fillStyle = 'rgba(20,10,6,.42)';
+  ctx.fillRect(x - wdt / 2, y - 1, wdt, 1);
+  ctx.fillRect(x - wdt / 2 - 1, y, wdt + 2, 1);
+  ctx.fillRect(x - wdt / 2 + 1, y + 1, wdt - 2, 1);
 }

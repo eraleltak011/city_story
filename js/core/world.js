@@ -1,0 +1,93 @@
+// =============================================================
+//  World: switching maps, doors, shops, sitting down
+// =============================================================
+// ================================================================ map switching
+function setMap(id) {
+  G.map = MAPS[id];
+  applyScale();
+  refreshCast(G.map);
+  G.cars = []; G.ripples = []; G.sparkles = []; G.splashes = []; G.notes = [];
+  G.pose = null; G.dust = []; G.twinkles = [];
+  if (G.map.windowGlass) initGlass();
+  if (G.sky === 'day') ensureDay(G.map);
+}
+
+/** After the cast changes, make sure nobody is standing inside someone else. */
+function unstickHero() {
+  const m = G.map, h = G.hero;
+  if (!collides(m, h.x, h.y)) return;
+  for (let r = 1; r < 40; r++) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, x = h.x + Math.cos(a) * r * 3 * m.hs, y = h.y + Math.sin(a) * r * 3 * m.hs;
+      if (!collides(m, x, y)) { h.x = x; h.y = y; return; }
+    }
+  }
+}
+async function enterShop(id, lines) {
+  const c = await say(lines, ['入る', 'やめる']);
+  if (c === 0) goTo(id, MAPS[id].start, 1);
+}
+
+async function interact(it) {
+  if (G.mode !== 'play' || G.acting) return;
+  G.path = null; G.marker = null; G.pendingAct = null;
+  G.hero.face = it.face; G.hero.moving = false;
+  const fn = ACTIONS[it.id];
+  if (!fn) return;
+  G.acting = true;
+  try { await fn(it); } catch (err) { reportError(err, 'action:' + it.id); } finally { G.acting = false; }
+}
+
+function enterChill(it) {
+  G.chill = { it, seat: it.seat };
+  G.chillT = 0;
+  G.mode = 'chill';
+  const h = G.hero;
+  h.x = it.seat.x; h.y = it.seat.y; h.face = 1; h.sit = true; h.moving = false;
+  document.body.classList.add('chill');
+  audio.setChill(true);
+  audio.arp([72, 76, 79, 83, 86, 91], 0.16);
+  endJoy();
+}
+function exitChill() {
+  if (!G.chill || G.chillT < 0.8) return;
+  const it = G.chill.it;
+  G.chill = null;
+  const h = G.hero;
+  h.sit = false; h.x = it.spot.x; h.y = it.spot.y; h.face = 0;
+  document.body.classList.remove('chill');
+  audio.setChill(false);
+  G.mode = 'play';
+}
+
+async function goTo(to, spawn, face) {
+  if (G.mode === 'transition' || G.skyBusy) return false;
+  const back = G.mode;
+  G.mode = 'transition';
+  G.path = null; G.marker = null; G.pendingAct = null; endJoy();
+  audio.door();
+  $('#fade').classList.add('on');
+  const [ok] = await Promise.all([MapLoader.load(to).then(() => true, () => false), wait(520)]);
+  if (!ok) {
+    // the picture would not load: stay here, and let the door be tried again
+    $('#fade').classList.remove('on');
+    G.armed = false;
+    G.doorCool = G.t + 2;
+    G.mode = back === 'transition' ? 'play' : back;
+    toast('読み込みに失敗しました。\n電波の良いところで、もう一度どうぞ。', 3200);
+    return false;
+  }
+  audio.setOutdoor(MAPS[to].outdoor, 0.5);
+  setMap(to);
+  MapLoader.prefetchAround(to);
+  const h = G.hero;
+  h.x = spawn.x; h.y = spawn.y; h.face = face; h.moving = false;
+  G.armed = false;
+  updateCamera(0, true);
+  await wait(120);
+  $('#fade').classList.remove('on');
+  await wait(380);
+  G.mode = 'play';
+  toast((G.sky === 'day' && MAPS[to].titleDay) || MAPS[to].title, 2000);
+  return true;
+}
