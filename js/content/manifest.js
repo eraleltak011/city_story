@@ -47,6 +47,8 @@ const CONTENT_FILES = [
   'content/people/residents.js',
   'content/radio/station.js',
   'content/stories/nami.js',
+  'content/games/arcade_games.js',
+  'content/scenes/views.js',
 ];
 
 /** Load the content files in order (base = path to the js/ folder's parent), then finalize. */

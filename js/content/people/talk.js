@@ -124,6 +124,11 @@ Content.talk({
     else await say(['「カウンターにすわんな。屋台のころからの味だ、すぐ作るよ」'], null, n.name);
   },
   async yankee(n) {
+    if (Flags.has('beatRiz') && !Flags.has('rizTalk')) {
+      Flags.set('rizTalk');
+      await say(['「……おい。BAYSIDE RUN の1位、おまえか」', '「……3か月かかった記録だぞ。…………」', '「……カーブの前で、いったん外の車線に逃げるんだよ。知ってたか？」', '「……次は負けねえ」'], null, n.name);
+      return;
+    }
     await say(['「……なんだよ。今、自己ベスト更新中なんだ」'], null, n.name);
     await say(['「……左のレバー、ちょっとクセあるから。押しこみぎみで回すといいぜ」', '（意外と、やさしい）'], null, n.name);
   },

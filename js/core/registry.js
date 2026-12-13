@@ -20,6 +20,8 @@ const TOPICS = [];      // things people bring up when the time is right (js/sys
 const NEWS = [];        // dated town news for the radio
 const PROGRAMS = [];    // radio shows by time of day
 const RADIO_BITS = [];  // things the radio says when their moment comes
+const GAMES = {};       // arcade minigames (js/systems/arcade.js)
+const SCENES = {};      // close-up screens (js/systems/scenes.js)
 const RESIDENTS = {};   // person id -> { name, age, job, ..., schedule }  (js/content/people/*.js)
 
 const Content = {
@@ -63,6 +65,14 @@ const Content = {
   program(p) { PROGRAMS.push(p); return p; },
   /** A radio moment: { id, when(): bool, text(): string, once = true, prio = 1 }. */
   radio(b) { RADIO_BITS.push({ once: true, prio: 1, ...b }); return b; },
+  /**
+   * An arcade game: { id, name, cost (yen), rivals: [[initials, score]...],
+   *   start(st), update(st, dt, inp) -> false when over, draw(g, st, W, H), controls }.
+   * See js/content/games/*.js.
+   */
+  game(gm) { if (GAMES[gm.id]) throw new Error(`game "${gm.id}" is defined twice`); GAMES[gm.id] = gm; return gm; },
+  /** A close-up screen: { id, start(st, opt), update?(st, dt), draw(g, st, W, H), pan?, tap?, buttons?(st), end?(st) }. */
+  scene(sc) { if (SCENES[sc.id]) throw new Error(`scene "${sc.id}" is defined twice`); SCENES[sc.id] = sc; return sc; },
   /** Someone who lives here: a profile and a weekly schedule (see js/systems/life.js). */
   resident(r) {
     if (RESIDENTS[r.id]) throw new Error(`resident "${r.id}" is defined twice`);

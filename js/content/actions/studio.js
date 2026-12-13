@@ -44,9 +44,12 @@ Content.actions({
   async scope(it) {
     audio.click();
     const roof = G.map.id === 'rooftop';
-    await withPose({ spr: 'hp_scope' }, () => say(roof
-      ? ['100円双眼鏡。レンズの向こうに、湾岸の吊り橋が光っている。', bySky('雨の向こうで、橋のライトがにじんで星みたいだ。', '橋の上を、トラックのライトがゆっくり流れていく。', '昼の橋は、思っていたより白い。'), '……街のどこかで、今もCITY FMが流れているんだろうか。']
-      : ['桟橋の双眼鏡。100円を入れると、カシャッと視界がひらけた。', bySky('雨の海に、ブイの赤いランプが点滅している。', '沖の貨物船。甲板の灯りまで見える。', 'カモメが、ブイの上で昼寝している。'), '[sparkle]すごい……夜の港って、こんなにきらきらしてるんだ。']));
+    const c = await say([roof ? '100円双眼鏡。レンズの向こうに、湾岸の吊り橋が光っている。' : '桟橋の双眼鏡。「100円で3分」。'], ['のぞく（100円）', 'やめる']);
+    if (c !== 0) return;
+    if (!Music.pay(100)) { await say(['……小銭がない。']); return; }
+    audio.gakon();
+    const st = await withPose({ spr: 'hp_scope' }, () => Scene.open('binoculars', { roof }));
+    if (st.found.size >= 3) await say(['[sparkle]すごい……この街、こんなにきらきらしてたんだ。']);
     await getRecord(it.rec);
   },
 });

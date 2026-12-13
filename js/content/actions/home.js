@@ -5,7 +5,8 @@
 Content.actions({
   // ---- home
   async dj() {
-    const c = await say(['DJデスク。ターンテーブルが2台、ミキサーのLEDが小さく光っている。', recs.size ? `棚には${recs.size}枚のレコード。` : '棚はまだからっぽ。'], ['レコードをかける', 'ミックステープをつくる', 'ラジオの曲をかける', 'やめる']);
+    const c = await say(['DJデスク。ターンテーブルが2台、ミキサーのLEDが小さく光っている。', recs.size ? `棚には${recs.size}枚のレコード。窓の向こうに、街の灯り。` : '棚はまだからっぽ。窓の向こうに、街の灯り。'], ['レコードをかける', 'ミックステープをつくる', 'ラジオの曲をかける', '窓の外をながめる', 'やめる']);
+    if (c === 3) { await Scene.open('window'); return; }
     if (c === 0) { if (recs.size) await Crate.shelf(); else await say(['まだ自分のレコードがない。', '海沿いのレコード屋で、なにか探してみよう。']); }
     else if (c === 1) {
       if (!recs.size) await say(['テープに入れる曲がない。……まずはレコードから。']);
