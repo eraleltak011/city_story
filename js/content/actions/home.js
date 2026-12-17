@@ -81,8 +81,9 @@ Content.actions({
     await say(['観葉植物のパキラ。名前は「ボサノバ」。', 'ちょっと元気がない。明日は水をあげよう。']);
   },
   async door() {
-    const c = await say([bySky('玄関のドア。外は小雨みたいだ。', '玄関のドア。今夜は星が見えそうだ。', '玄関のドア。外はいい天気みたいだ。')], ['外に出る', 'やめる']);
+    const c = Guide.auto || Flags.has('doorKnown') ? 0 : await say([bySky('玄関のドア。外は小雨みたいだ。', '玄関のドア。今夜は星が見えそうだ。', '玄関のドア。外はいい天気みたいだ。')], ['外に出る', 'やめる']);
     if (c === 0) {
+      Flags.set('doorKnown');
       if (!hasItem('keys')) { await say(['……あ、カギ。忘れるところだった。']); await getItem('keys'); }
       goTo('town', MAPS.home.triggers[0].spawn, 0);
     }

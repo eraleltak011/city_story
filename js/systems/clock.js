@@ -27,8 +27,8 @@ const Clock = {
   min: 60,                       // day 0, 1:00 a.m.: the night the game starts
   speed: 'slow',
   /** game minutes per real second */
-  SPEEDS: { stop: 0, slow: 0.25, normal: 0.75 },
-  SPEED_NAMES: { stop: '止める', slow: 'ゆっくり', normal: 'ふつう' },
+  SPEEDS: { stop: 0, slow: 0.25, normal: 0.75, fast: 2, rapid: 6 },
+  SPEED_NAMES: { stop: '止める', slow: 'ゆっくり', normal: 'ふつう', fast: 'はやい', rapid: 'とても速い' },
   listeners: [],
 
   get day() { return Math.floor(this.min / 1440); },

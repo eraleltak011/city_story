@@ -11,7 +11,9 @@ Content.actions({
       ['「いらっしゃい。昼間から掘りに来るなんて、相当な好き者だね」', '「今日のおすすめは、この辺の盤かな」'],
     ), ['箱を掘る', '新入荷の7インチ', '音楽の話をする', 'やめる'], '店主');
     if (c === 0) {
-      await say(['「どうぞ、好きなだけ掘ってって。試聴もできるよ」'], null, '店主');
+      // said once; after that, straight to the bins
+      const hi = '「どうぞ、好きなだけ掘ってって。試聴もできるよ」';
+      if (!Seen.has(hi)) await say([hi], null, '店主');
       await Crate.dig('records');
     } else if (c === 1) {
       if (hasItem('vinyl')) await say(['「それが最後の1枚だったんだ。大事にしてね」'], null, '店主');

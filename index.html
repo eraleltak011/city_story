@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261214">
+<link rel="stylesheet" href="style.css?v=20261216">
 </head>
 <body>
 <aside id="help">
@@ -19,6 +19,8 @@
   <dl class="pc">
     <dt>↑↓←→ / WASD</dt><dd>移動</dd>
     <dt>Shift + 移動</dt><dd>はや歩き</dd>
+    <dt>Q</dt><dd>まちの地図（行き先を選ぶと案内）</dd>
+    <dt>O</dt><dd>メニュー・設定</dd>
     <dt>クリック</dt><dd>そこへ歩く（物をクリックで近づいて調べる）</dd>
     <dt>クリック長押し</dt><dd>カーソルの方へ歩き続ける</dd>
     <dt>Space / Enter / Z</dt><dd>しらべる・会話を送る・決定</dd>
@@ -33,14 +35,15 @@
     <dt>C</dt><dd>当たり判定デバッグ</dd>
   </dl>
   <dl class="sp">
-    <dt>ドラッグ</dt><dd>その場にパッドが出て移動</dd>
+    <dt>ドラッグ</dt><dd>その場にパッドが出て移動（いっぱいに倒すと走る）</dd>
     <dt>タップ</dt><dd>そこへ歩く（物をタップで近づいて調べる）</dd>
     <dt>CHECK</dt><dd>しらべる・会話を送る</dd>
     <dt>カセット</dt><dd>タップで次の曲</dd>
-    <dt>LOAD</dt><dd>手持ちの音源を読み込む</dd>
+    <dt>MAP</dt><dd>まちの地図・行き先の案内</dd>
     <dt>雨 / 夜 / 昼</dt><dd>天気・時間を切り替え</dd>
     <dt>ITEM</dt><dd>もちもの（集めたアイテム）</dd>
-    <dt>? 長押し</dt><dd>当たり判定デバッグ</dd>
+    <dt>≡</dt><dd>メニュー（設定・会話の履歴・音源の読み込み）</dd>
+    <dt>≡ 長押し</dt><dd>当たり判定デバッグ</dd>
   </dl>
   <p class="close sp">タップで閉じる</p>
 </aside>
@@ -57,15 +60,15 @@
         <div class="marquee"><span id="songTitle">— STAND BY —</span></div>
       </div>
       <canvas id="eq" width="43" height="20"></canvas>
+      <button class="peek" aria-label="ボタンを出す">▾</button>
     </div>
     <div class="btns">
-      <button data-a="prev" aria-label="前の曲">◀◀</button>
       <button data-a="play" aria-label="再生/停止" id="playBtn">▶</button>
       <button data-a="next" aria-label="次の曲">▶▶</button>
-      <button data-a="load" aria-label="音源を読み込む">LOAD</button>
       <button data-a="sky" aria-label="天気・時間" class="sky">雨</button>
+      <button data-a="map" aria-label="まちの地図" class="mapbtn">MAP</button>
       <button data-a="bag" aria-label="もちもの" class="bagbtn">ITEM</button>
-      <button data-a="help" aria-label="操作ガイド" class="help">?</button>
+      <button data-a="menu" aria-label="メニュー・設定" class="help">≡</button>
     </div>
   </div>
 
@@ -78,7 +81,7 @@
   <!-- RPG dialog -->
   <div id="dialog" class="ui" hidden>
     <div class="name"></div>
-    <canvas class="face" width="64" height="64"></canvas>
+    <div class="face"><img alt="" hidden><canvas width="64" height="64"></canvas></div>
     <div class="text"></div>
     <div class="choices"></div>
     <div class="cursor">▼</div>
@@ -101,43 +104,47 @@
   <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
 </div>
 <!-- engine: core + systems (never names a map, shop or person) -->
-<script src="js/core/util.js?v=20261214" defer></script>
-<script src="js/core/registry.js?v=20261214" defer></script>
-<script src="js/systems/clock.js?v=20261214" defer></script>
-<script src="js/systems/save.js?v=20261214" defer></script>
-<script src="js/systems/life.js?v=20261214" defer></script>
-<script src="js/systems/music.js?v=20261214" defer></script>
-<script src="js/systems/story.js?v=20261214" defer></script>
-<script src="js/systems/radio.js?v=20261214" defer></script>
-<script src="js/core/gfx.js?v=20261214" defer></script>
-<script src="js/fg_atlas.js?v=20261214" defer></script>
-<script src="js/sprite_atlas.js?v=20261214" defer></script>
-<script src="js/core/layers.js?v=20261214" defer></script>
-<script src="js/systems/sky.js?v=20261214" defer></script>
-<script src="js/systems/items.js?v=20261214" defer></script>
-<script src="js/systems/portraits.js?v=20261214" defer></script>
-<script src="js/systems/npc.js?v=20261214" defer></script>
-<script src="js/core/actors.js?v=20261214" defer></script>
-<script src="js/systems/bag_ui.js?v=20261214" defer></script>
-<script src="js/systems/records_ui.js?v=20261214" defer></script>
-<script src="js/systems/arcade.js?v=20261214" defer></script>
-<script src="js/systems/scenes.js?v=20261214" defer></script>
-<script src="js/systems/audio.js?v=20261214" defer></script>
-<script src="js/core/state.js?v=20261214" defer></script>
-<script src="js/core/view.js?v=20261214" defer></script>
-<script src="js/core/collision.js?v=20261214" defer></script>
-<script src="js/core/space.js?v=20261214" defer></script>
-<script src="js/core/dialog.js?v=20261214" defer></script>
-<script src="js/systems/music_ui.js?v=20261214" defer></script>
-<script src="js/systems/weather.js?v=20261214" defer></script>
-<script src="js/core/world.js?v=20261214" defer></script>
-<script src="js/core/input.js?v=20261214" defer></script>
-<script src="js/core/update.js?v=20261214" defer></script>
-<script src="js/core/render.js?v=20261214" defer></script>
-<script src="js/core/hud.js?v=20261214" defer></script>
-<script src="js/core/debug.js?v=20261214" defer></script>
+<script src="js/core/util.js?v=20261216" defer></script>
+<script src="js/core/registry.js?v=20261216" defer></script>
+<script src="js/systems/clock.js?v=20261216" defer></script>
+<script src="js/systems/save.js?v=20261216" defer></script>
+<script src="js/systems/settings.js?v=20261216" defer></script>
+<script src="js/systems/life.js?v=20261216" defer></script>
+<script src="js/systems/music.js?v=20261216" defer></script>
+<script src="js/systems/story.js?v=20261216" defer></script>
+<script src="js/systems/radio.js?v=20261216" defer></script>
+<script src="js/core/gfx.js?v=20261216" defer></script>
+<script src="js/fg_atlas.js?v=20261216" defer></script>
+<script src="js/sprite_atlas.js?v=20261216" defer></script>
+<script src="js/core/layers.js?v=20261216" defer></script>
+<script src="js/systems/sky.js?v=20261216" defer></script>
+<script src="js/systems/items.js?v=20261216" defer></script>
+<script src="js/systems/hires.js?v=20261216" defer></script>
+<script src="js/systems/portraits.js?v=20261216" defer></script>
+<script src="js/systems/npc.js?v=20261216" defer></script>
+<script src="js/core/actors.js?v=20261216" defer></script>
+<script src="js/systems/bag_ui.js?v=20261216" defer></script>
+<script src="js/systems/records_ui.js?v=20261216" defer></script>
+<script src="js/systems/arcade.js?v=20261216" defer></script>
+<script src="js/systems/scenes.js?v=20261216" defer></script>
+<script src="js/systems/audio.js?v=20261216" defer></script>
+<script src="js/core/state.js?v=20261216" defer></script>
+<script src="js/core/view.js?v=20261216" defer></script>
+<script src="js/core/collision.js?v=20261216" defer></script>
+<script src="js/core/space.js?v=20261216" defer></script>
+<script src="js/core/dialog.js?v=20261216" defer></script>
+<script src="js/systems/music_ui.js?v=20261216" defer></script>
+<script src="js/systems/weather.js?v=20261216" defer></script>
+<script src="js/core/world.js?v=20261216" defer></script>
+<script src="js/core/input.js?v=20261216" defer></script>
+<script src="js/systems/townmap.js?v=20261216" defer></script>
+<script src="js/systems/menu_ui.js?v=20261216" defer></script>
+<script src="js/core/update.js?v=20261216" defer></script>
+<script src="js/core/render.js?v=20261216" defer></script>
+<script src="js/core/hud.js?v=20261216" defer></script>
+<script src="js/core/debug.js?v=20261216" defer></script>
 <!-- content: maps, shops, people (js/content/manifest.js lists the files) -->
-<script src="js/content/manifest.js?v=20261214" defer></script>
-<script src="js/core/boot.js?v=20261214" defer></script>
+<script src="js/content/manifest.js?v=20261216" defer></script>
+<script src="js/core/boot.js?v=20261216" defer></script>
 </body>
 </html>

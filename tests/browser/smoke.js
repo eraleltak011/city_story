@@ -137,6 +137,14 @@
       await Promise.all([a, b]); await settle();
       ok(__G.mode === 'play', 'weather + door at once ends in play');
       ok(!document.querySelector('#fade').classList.contains('on'), 'no fade left on screen');
+      // the menu and the town map open and close
+      Menu.open(); ok(__G.mode === 'overlay' && !document.querySelector('#menu').hidden, 'menu opens'); Menu.close();
+      TownMap.open(); ok(__G.mode === 'overlay' && document.querySelectorAll('#townmap li').length >= 8, 'town map lists the places'); TownMap.close();
+      // the guide walks by itself to a place on another street (the 24 h laundry)
+      Guide.set('laundry'); Guide.go();
+      for (let i = 0; i < 300 && __G.map.id !== 'laundry'; i++) await new Promise((r) => setTimeout(r, 100));
+      ok(__G.map.id === 'laundry', `guided walk from the avenue reaches the laundry (at ${__G.map.id})`);
+      Guide.clear(); await settle();
     } catch (err) {
       ok(false, `exception: ${err && err.stack || err}`);
     }

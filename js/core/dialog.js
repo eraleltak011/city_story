@@ -11,9 +11,17 @@ const Dlg = {
       G.path = null; G.marker = null; endJoy();
       this.pages = Array.isArray(pages) ? [...pages] : [pages];
       this.choices = choices || null;
+      // a question you have been asked before (a counter, a menu): skip the
+      // hello you have already read and go straight to it
+      if (this.choices && this.pages.length > 1 && Settings.get('reread') === 'skip' && this.pages.slice(0, -1).every((p) => Seen.has(p))) {
+        this.pages = this.pages.slice(-1);
+      }
       this.res = res;
       this.name = name || '';
       this.opts = opts || null;
+      // the faces this talk will want: fetch them while the box opens
+      if (!this.warmed) { this.warmed = true; HiRes.warm('face', Object.values(MOODS)); }
+      if (NAME_PORTRAIT[this.name]) HiRes.warm('face', [NAME_PORTRAIT[this.name]]);
       this.el.hidden = false;
       document.body.classList.add('talking');
       this.nextPage();
@@ -31,10 +39,16 @@ const Dlg = {
     this.nameEl.textContent = this.name;
     this.chEl.innerHTML = '';
     this.el.classList.remove('done');
+    // read before, or text set to show at once: no typing out
+    const again = Seen.has(this.full) && Settings.get('reread') === 'skip';
+    this.el.classList.toggle('reread', again);
+    TalkLog.add(this.name, this.full);
+    this.t0 = performance.now();
+    if (again || Settings.cps() === Infinity) this.finish();
   },
   update(dt) {
     if (!this.typing) return;
-    this.acc += dt * 34;
+    this.acc += dt * Settings.cps();
     let changed = false;
     while (this.acc >= 1 && this.i < this.full.length) {
       this.acc -= 1;
@@ -72,12 +86,16 @@ const Dlg = {
   advance(fromAction) {
     if (this.el.hidden || !this.pages) return;
     if (this.typing) { this.finish(); return; }
+    // a page that came up whole: one quick double tap shouldn't skip past it unread
+    if (performance.now() - (this.t0 || 0) < 180) return;
     if (this.shown) { if (fromAction) this.pick(this.sel); return; }
     audio.click();
+    Seen.add(this.full);   // read: the player sent it on
     this.nextPage();
   },
   pick(i) {
     const c = this.choices[i];
+    Seen.add(this.full);   // answered, so read
     if (i === this.choices.length - 1) audio.cancel(); else audio.select();
     if (c && c.now) c.now();
     this.close(i);

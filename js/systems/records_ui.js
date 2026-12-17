@@ -18,30 +18,58 @@ const Crate = {
       <nav class="bins"></nav>
       <div class="stage">
         <button class="flip prev" aria-label="前の盤">◀</button>
-        <div class="stack"><canvas class="b2" width="96" height="96"></canvas><canvas class="b1" width="96" height="96"></canvas><canvas class="sleeve" width="128" height="128"></canvas><i class="tag"></i></div>
+        <div class="stack"><div class="jk b2"></div><div class="jk b1"></div><i class="disc"></i><div class="jk sleeve" role="button" aria-label="ジャケットを大きく見る"></div><i class="tag"></i></div>
         <button class="flip next" aria-label="次の盤">▶</button>
         <span class="count"></span>
       </div>
       <div class="meta"><h3 class="title"></h3><p class="by"></p><p class="desc"></p><ol class="tracks"></ol></div>
       <div class="acts"></div>
       <p class="tapeline"></p>
-      <button class="close">とじる</button>`;
+      <button class="close">とじる</button>
+      <div class="zoom" hidden><div class="jk big"></div><p class="zt"></p><p class="zh">タップでもどる ・ 左右にスワイプで次の盤</p></div>`;
     document.getElementById('frame').appendChild(el);
     el.addEventListener('pointerdown', (e) => e.stopPropagation());
     el.querySelector('.close').addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
     el.querySelector('.prev').addEventListener('click', (e) => { e.stopPropagation(); this.flip(-1); });
     el.querySelector('.next').addEventListener('click', (e) => { e.stopPropagation(); this.flip(1); });
-    // swipe the sleeve to flip
-    const st = el.querySelector('.stack');
-    let sx = null;
-    st.addEventListener('pointerdown', (e) => { sx = e.clientX; });
-    st.addEventListener('pointerup', (e) => { if (sx != null && Math.abs(e.clientX - sx) > 28) this.flip(e.clientX < sx ? 1 : -1); sx = null; });
-    st.addEventListener('pointercancel', () => { sx = null; });
+    // swipe the sleeve to flip, tap it to look at it big
+    const swipe = (node, tap) => {
+      let sx = null, sy = 0;
+      node.addEventListener('pointerdown', (e) => { sx = e.clientX; sy = e.clientY; });
+      node.addEventListener('pointerup', (e) => {
+        if (sx == null) return;
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        sx = null;
+        if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) this.flip(dx < 0 ? 1 : -1);
+        else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) tap();
+      });
+      node.addEventListener('pointercancel', () => { sx = null; });
+    };
+    swipe(el.querySelector('.stack'), () => this.zoom(true));
+    swipe(el.querySelector('.zoom'), () => this.zoom(false));
   },
 
   key(c, e) {
     if (c === 'ArrowLeft' || c === 'KeyA') { this.flip(-1); e.preventDefault(); }
     if (c === 'ArrowRight' || c === 'KeyD') { this.flip(1); e.preventDefault(); }
+    const zoomed = !this.el.querySelector('.zoom').hidden;
+    if (c === 'Space' || c === 'KeyZ') { this.zoom(!zoomed); e.preventDefault(); return true; }
+    if ((c === 'Escape' || c === 'KeyX') && zoomed) { this.zoom(false); e.preventDefault(); return true; }
+    return false;
+  },
+  /** The sleeve on its own, as large as the screen allows. */
+  zoom(on) {
+    const z = this.el.querySelector('.zoom'), id = this.list[this.i];
+    if (on && !id) return;
+    z.hidden = !on;
+    if (on) { this.paintZoom(); audio.click(); }
+  },
+  paintZoom() {
+    const z = this.el.querySelector('.zoom'), id = this.list[this.i];
+    if (z.hidden || !id) return;
+    const known = this.known(id), r = RECORDS[id];
+    showSleeve(z.querySelector('.big'), id, { dark: !known });
+    z.querySelector('.zt').textContent = known ? `${r.name} ― ${ARTISTS[r.artist].name}（${r.year}）` : '？？？';
   },
   /** Dig through a shop's bins. Resolves when the panel is closed. */
   dig(shop = 'records') { return this.open({ mode: 'dig', shop, bin: 'all', tape: false, pickLabel: null }); },
@@ -71,6 +99,7 @@ const Crate = {
   close() {
     if (this.el.hidden) return;
     this.el.hidden = true;
+    this.el.querySelector('.zoom').hidden = true;
     // a preview that you didn't buy stops; the radio comes back
     if (this.before) { const b = this.before; this.before = null; if (b.playing) audio.setQueue(b.queue, b.idx, b.name); else audio.stop(); }
     if (G.mode === 'overlay') G.mode = 'play';
@@ -138,21 +167,24 @@ const Crate = {
     const el = this.el, id = this.list[this.i], r = id && RECORDS[id];
     el.querySelector('.yen').textContent = `¥${Music.yen.toLocaleString()}`;
     el.querySelector('.count').textContent = this.list.length ? `${this.i + 1} / ${this.list.length}` : '';
-    const cv = el.querySelector('.sleeve'), g = cv.getContext('2d');
-    g.clearRect(0, 0, 128, 128);
+    const sleeve = el.querySelector('.sleeve');
     const tag = el.querySelector('.tag');
-    // the sleeves behind, for a bit of depth
+    // the sleeves behind, for a bit of depth (small copies are enough there)
     for (const [cls, k] of [['.b1', 1], ['.b2', 2]]) {
-      const c = el.querySelector(cls), cg = c.getContext('2d'), nid = this.list[(this.i + k) % Math.max(1, this.list.length)];
-      cg.clearRect(0, 0, 96, 96);
+      const c = el.querySelector(cls), nid = this.list[(this.i + k) % Math.max(1, this.list.length)];
       c.style.visibility = this.list.length > k ? 'visible' : 'hidden';
-      if (nid && this.list.length > k) { drawJacket(cg, nid, 0, 0, 96); if (!this.known(nid)) shade(cg, 96); }
+      if (nid && this.list.length > k) showSleeve(c, nid, { small: true, dark: !this.known(nid) });
     }
+    // fetch the neighbours now, so flipping never waits for a picture
+    const n = this.list.length;
+    if (n) HiRes.warm('rec', [1, -1, 2].map((d) => jacketSprite(this.list[(this.i + d + n) % n])).filter(Boolean));
     const acts = el.querySelector('.acts');
     acts.innerHTML = '';
     const tl = el.querySelector('.tracks');
     tl.innerHTML = '';
     if (!r) {
+      showSleeve(sleeve, null);
+      el.querySelector('.disc').className = 'disc';
       el.querySelector('.title').textContent = this.mode === 'dig' ? 'この箱は空っぽ' : 'まだ1枚もない';
       el.querySelector('.by').textContent = '';
       el.querySelector('.desc').textContent = this.mode === 'dig' ? '別の仕切りを見てみよう。新入荷は、日によって入ってくる。' : '街のレコード屋で掘ってみよう。';
@@ -161,8 +193,11 @@ const Crate = {
       return;
     }
     const known = this.known(id), a = ARTISTS[r.artist], lb = LABELS[r.label];
-    drawJacket(g, id, 0, 0, 128);
-    if (!known) shade(g, 128);
+    showSleeve(sleeve, id, { dark: !known });
+    // the record slides out of its sleeve while it plays
+    const spinning = audio.playing && audio.current && audio.current.rec === id;
+    el.querySelector('.disc').className = `disc${known ? ' out' : ''}${spinning ? ' spin' : ''}`;
+    this.paintZoom();
     tag.textContent = hasRec(id) ? (this.mode === 'dig' ? '持ってる' : Music.fav.has(id) ? '★' : '') : this.mode === 'dig' && isNewArrival(id) ? 'NEW' : '';
     tag.className = `tag${tag.textContent ? ' on' : ''}`;
     el.querySelector('.title').textContent = known ? r.name : '？？？';
@@ -253,10 +288,6 @@ const Crate = {
     this.paint();
   },
 };
-/** Darken a sleeve you haven't met yet to a silhouette. */
-function shade(g, s) {
-  g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(42,28,82,.92)'; g.fillRect(0, 0, s, s); g.restore();
-}
 function playMixtape() {
   if (!Music.mix.length) return false;
   const list = Music.mix.map((m) => trackSong(m.rec, m.t));

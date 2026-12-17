@@ -15,23 +15,45 @@ function heroMood(text) {
   if (/^……|落ち着く|あたたか|しみわたる|すー/.test(text)) return 'calm';
   return 'think';
 }
-/** Paint the dialog portrait: a painted face, the NPC's sprite head, an item, or nothing. */
-function paintFace(cv, name, text, opts, mood) {
-  const g = cv.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  g.clearRect(0, 0, 64, 64);
+/**
+ * The dialog portrait. Painted faces and record sleeves use the close-up
+ * pictures (HiRes, fetched when first needed; the small sprite stands in for
+ * the moment it takes); an item or a sprite head stays as crisp pixels.
+ * box holds an <img> and a <canvas>; returns whether there is a face.
+ */
+function paintFace(box, name, text, opts, mood) {
+  const img = box.querySelector('img'), cv = box.querySelector('canvas'), g = cv.getContext('2d');
+  const showImg = (src) => { img.src = src; img.hidden = false; cv.hidden = true; };
+  const showCv = () => { img.hidden = true; cv.hidden = false; g.imageSmoothingEnabled = false; g.clearRect(0, 0, 64, 64); };
   const blit = (n) => { const [sx, sy, w, h] = SPR_ATLAS[n]; g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64); };
-  if (opts && opts.rec) { drawJacket(g, opts.rec, 0, 0, 64); return true; }
+  const token = (box.dataset.n = (+box.dataset.n || 0) + 1);
+  const later = () => { if (+box.dataset.n === token) paintFace(box, name, text, opts, mood); };
+  /** A close-up if it is here, else the pixel sprite until it is. */
+  const face = (kind, id, small, sprite) => {
+    const pic = HiRes.get(kind, id, small, later, box);
+    if (pic) { showImg(pic.src); return; }
+    showCv();
+    if (sprite) sprite();
+  };
+  box.classList.remove('item');
+  if (opts && opts.rec) {
+    const spr = jacketSprite(opts.rec);
+    if (spr && HiRes.url('rec', spr, true)) face('rec', spr, true, () => drawJacket(g, opts.rec, 0, 0, 64));
+    else { showCv(); drawJacket(g, opts.rec, 0, 0, 64); }
+    return true;
+  }
   if (opts && opts.item) {
+    showCv(); box.classList.add('item');
     g.fillStyle = '#f4ead8'; g.fillRect(0, 0, 64, 64);
     const [sx, sy, w, h] = SPR_ATLAS[ITEM_ICON[opts.item]];
     g.drawImage(sprImg, sx, sy, w, h, 0, 0, 64, 64);
     return true;
   }
-  if (NAME_PORTRAIT[name]) { blit(NAME_PORTRAIT[name]); return true; }
+  if (NAME_PORTRAIT[name]) { face('face', NAME_PORTRAIT[name], false, () => blit(NAME_PORTRAIT[name])); return true; }
   const npc = name && G.map && (G.map.cast || []).find((n) => n.name === name);
   if (npc) {
     // no painted portrait: blow up the head of the walking sprite
+    showCv(); box.classList.add('item');
     const [sx, sy, w] = SPR_ATLAS[npc.spr];
     const side = Math.min(w, 30), ox = sx + Math.round((w - side) / 2);
     const grd = g.createLinearGradient(0, 0, 0, 64);
@@ -40,6 +62,6 @@ function paintFace(cv, name, text, opts, mood) {
     g.drawImage(sprImg, ox, sy, side, side, 2, 4, 60, 60);
     return true;
   }
-  if (!name) { blit(MOODS[mood || heroMood(text)]); return true; }
+  if (!name) { const m = MOODS[mood || heroMood(text)]; face('face', m, false, () => blit(m)); return true; }
   return false;
 }
